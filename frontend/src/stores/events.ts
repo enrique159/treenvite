@@ -8,6 +8,7 @@ export interface EventPayload {
   type: string
   startsAt: string
   location: string
+  organizadores?: string[] | null
   color?: string
 }
 
@@ -37,7 +38,10 @@ export const useEventsStore = defineStore('events', () => {
     return event
   }
 
-  async function update(id: string, payload: Partial<EventPayload> & { version: number }): Promise<EventItem> {
+  async function update(
+    id: string,
+    payload: Partial<EventPayload> & { version: number; organizerOrigins?: (number | null)[] },
+  ): Promise<EventItem> {
     current.value = await apiRequest<EventItem>(`/events/${id}`, { method: 'PATCH', body: JSON.stringify(payload) })
     const index = items.value.findIndex((event) => event.id === id)
     if (index >= 0) items.value[index] = current.value

@@ -12,8 +12,14 @@ import {
 import { GuestSide, RsvpStatus } from '../../common/domain.enums';
 import { Event } from '../../events/entities/event.entity';
 
+export interface GuestTreePosition {
+  x: number;
+  y: number;
+}
+
 @Entity('guests')
 @Index(['eventId', 'parentId'])
+@Index(['eventId', 'weddingPartner'], { unique: true })
 export class Guest {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -26,6 +32,15 @@ export class Guest {
 
   @Column({ type: 'varchar', length: 36, nullable: true })
   parentId: string | null;
+
+  @Column({ type: 'tinyint', unsigned: true, nullable: true })
+  weddingPartner: 1 | 2 | null;
+
+  @Column({ type: 'int', unsigned: true, nullable: true })
+  organizerOrder: number | null;
+
+  @Column({ type: 'json', nullable: true })
+  treePosition: GuestTreePosition | null;
 
   @ManyToOne(() => Guest, (guest) => guest.children, {
     nullable: true,

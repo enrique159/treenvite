@@ -42,6 +42,9 @@ export class Event {
   @Column({ length: 255 })
   location: string;
 
+  @Column({ type: 'json', nullable: true })
+  organizadores: string[] | null;
+
   @Column({ type: 'varchar', length: 20, default: EventStatus.DRAFT })
   status: EventStatus;
 

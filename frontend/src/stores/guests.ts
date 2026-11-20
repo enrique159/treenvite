@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { apiRequest } from '../services/api'
-import type { Guest, GuestSide, Paginated, RsvpStatus } from '../types'
+import type { Guest, GuestSide, GuestTreePosition, Paginated, RsvpStatus } from '../types'
 
 export interface GuestPayload {
   name?: string
@@ -23,6 +23,8 @@ export const useGuestsStore = defineStore('guests', () => {
   const total = ref(0)
   const loading = ref(false)
   const relationSuggestions = ref<string[]>([])
+  const pendingTreePositions = shallowRef<Record<string, GuestTreePosition>>({})
+  const positionSaves = new Map<string, { eventId: string; request: Promise<void> }>()
 
   function mergeRelationSuggestion(label: string): void {
     if (!relationSuggestions.value.some((option) => option.localeCompare(label, 'es', { sensitivity: 'base' }) === 0)) {
@@ -51,11 +53,49 @@ export const useGuestsStore = defineStore('guests', () => {
   async function fetchTree(eventId: string): Promise<void> {
     loading.value = true
     try {
+      await Promise.allSettled(
+        [...positionSaves.values()].filter((save) => save.eventId === eventId).map((save) => save.request),
+      )
       items.value = await apiRequest<Guest[]>(`/events/${eventId}/guests/tree`)
-      total.value = items.value.length
+      total.value = items.value.filter((guest) => guest.organizerOrder == null).length
     } finally {
       loading.value = false
     }
+  }
+
+  async function persistTreePosition(eventId: string, guestId: string, position: GuestTreePosition): Promise<void> {
+    pendingTreePositions.value = { ...pendingTreePositions.value, [guestId]: position }
+    if (positionSaves.has(guestId)) return
+
+    async function save() {
+      try {
+        // Finish each request before sending the newest placement for the same guest.
+        for (;;) {
+          const next = pendingTreePositions.value[guestId]!
+          try {
+            const saved = await apiRequest<GuestTreePosition>(`/events/${eventId}/guests/${guestId}/tree-position`, {
+              method: 'PATCH',
+              body: JSON.stringify(next),
+              keepalive: true,
+            })
+            const guest = items.value.find((item) => item.id === guestId && item.eventId === eventId)
+            if (guest) guest.treePosition = saved
+          } catch (cause) {
+            if (pendingTreePositions.value[guestId] === next) throw cause
+          }
+          if (pendingTreePositions.value[guestId] === next) return
+        }
+      } finally {
+        positionSaves.delete(guestId)
+        const remaining = { ...pendingTreePositions.value }
+        delete remaining[guestId]
+        pendingTreePositions.value = remaining
+      }
+    }
+
+    const request = save()
+    positionSaves.set(guestId, { eventId, request })
+    await request
   }
 
   async function create(eventId: string, payload: GuestPayload): Promise<Guest> {
@@ -70,6 +110,8 @@ export const useGuestsStore = defineStore('guests', () => {
   }
 
   async function update(eventId: string, guestId: string, payload: GuestPayload): Promise<Guest> {
+    const positionSave = positionSaves.get(guestId)
+    if (positionSave) await Promise.allSettled([positionSave.request])
     const guest = await apiRequest<Guest>(`/events/${eventId}/guests/${guestId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -91,8 +133,10 @@ export const useGuestsStore = defineStore('guests', () => {
     total,
     loading,
     relationSuggestions,
+    pendingTreePositions,
     fetchTable,
     fetchTree,
+    persistTreePosition,
     fetchRelationSuggestions,
     create,
     update,

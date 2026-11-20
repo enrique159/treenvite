@@ -10,6 +10,7 @@ import {
   Matches,
   Max,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { GuestSide, RsvpStatus } from '../../common/domain.enums';
 
@@ -21,6 +22,21 @@ function emptyContactToNull({ value }: TransformFnParams): unknown {
 
 function normalizeWords({ value }: TransformFnParams): unknown {
   return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
+}
+
+export class WeddingCoupleDto {
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsUUID()
+  firstGuestId: string | null;
+
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsUUID()
+  secondGuestId: string | null;
+}
+
+export class UpdateGuestTreePositionDto {
+  @IsInt() @Min(-16_777_216) @Max(16_777_216) x: number;
+  @IsInt() @Min(-16_777_216) @Max(16_777_216) y: number;
 }
 
 export class CreateGuestDto {

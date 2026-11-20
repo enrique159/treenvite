@@ -1,5 +1,6 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsArray,
   IsDateString,
   IsEnum,
   IsHexColor,
@@ -12,7 +13,22 @@ import {
 } from 'class-validator';
 import { EventStatus } from '../../common/domain.enums';
 
-export class CreateEventDto {
+class OrganizersDto {
+  @Transform(({ value }: { value: unknown }) =>
+    Array.isArray(value)
+      ? value.map((name: unknown) =>
+          typeof name === 'string' ? name.trim() : name,
+        )
+      : value,
+  )
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @Length(1, 160, { each: true })
+  organizadores?: string[] | null;
+}
+
+export class CreateEventDto extends OrganizersDto {
   @IsString()
   @Length(2, 160)
   name: string;
@@ -33,7 +49,7 @@ export class CreateEventDto {
   color?: string;
 }
 
-export class UpdateEventDto {
+export class UpdateEventDto extends OrganizersDto {
   @IsOptional() @IsString() @Length(2, 160) name?: string;
   @IsOptional() @IsString() @Length(2, 60) type?: string;
   @IsOptional() @IsDateString() startsAt?: string;
@@ -41,6 +57,8 @@ export class UpdateEventDto {
   @IsOptional() @IsEnum(EventStatus) status?: EventStatus;
   @IsOptional() @IsHexColor() color?: string;
   @IsOptional() @IsInt() @Min(1) version?: number;
+  // Previous organizer indexes in the order of the submitted names. Null marks a new organizer.
+  @IsOptional() @IsArray() organizerOrigins?: (number | null)[];
 }
 
 export class EventListQueryDto {

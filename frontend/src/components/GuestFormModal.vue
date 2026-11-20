@@ -234,11 +234,17 @@ async function submit(): Promise<void> {
           ><select v-model="form.parentId" class="select w-full">
             <option :value="null">Sin relación superior</option>
             <option
+              v-if="guest?.parentId && !guests.some((option) => option.id === guest?.parentId)"
+              :value="guest.parentId"
+            >
+              Relación actual
+            </option>
+            <option
               v-for="option in guests.filter((item) => item.id !== guest?.id)"
               :key="option.id"
               :value="option.id"
             >
-              {{ option.name }}
+              {{ option.organizerOrder != null ? `${option.name} (Organizador)` : option.name }}
             </option>
           </select></label
         >

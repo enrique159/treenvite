@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
   UseGuards,
@@ -20,6 +21,8 @@ import {
   CreateGuestDto,
   GuestListQueryDto,
   UpdateGuestDto,
+  UpdateGuestTreePositionDto,
+  WeddingCoupleDto,
 } from './dto/guest.dto';
 import { GuestsService } from './guests.service';
 import { RelationSuggestionsService } from './relation-suggestions.service';
@@ -58,6 +61,16 @@ export class GuestsController {
     return this.relationSuggestions.list(user.id, eventId);
   }
 
+  @Put('wedding-couple')
+  @UseGuards(CsrfGuard)
+  setWeddingCouple(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('eventId') eventId: string,
+    @Body() dto: WeddingCoupleDto,
+  ) {
+    return this.guests.setWeddingCouple(user.id, eventId, dto);
+  }
+
   @Get('export.csv')
   async export(
     @CurrentUser() user: AuthenticatedUser,
@@ -92,6 +105,17 @@ export class GuestsController {
     @Body() dto: UpdateGuestDto,
   ) {
     return this.guests.update(user.id, eventId, guestId, dto);
+  }
+
+  @Patch(':guestId/tree-position')
+  @UseGuards(CsrfGuard)
+  updateTreePosition(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('eventId') eventId: string,
+    @Param('guestId') guestId: string,
+    @Body() dto: UpdateGuestTreePositionDto,
+  ) {
+    return this.guests.updateTreePosition(user.id, eventId, guestId, dto);
   }
 
   @Delete(':guestId')

@@ -1,10 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Repository } from 'typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
 import { EventAccessGrant } from '../access-codes/entities/event-access-grant.entity';
 import { ApiToken } from '../api-tokens/entities/api-token.entity';
 import { ApiException } from '../common/api-exception';
-import { EventRole, EventStatus } from '../common/domain.enums';
+import { EventRole, EventStatus, isWeddingEvent } from '../common/domain.enums';
+import { Guest } from '../guests/entities/guest.entity';
 import { EventMember } from '../members/entities/event-member.entity';
 import {
   CreateEventDto,
@@ -13,6 +14,7 @@ import {
 } from './dto/event.dto';
 import { Event } from './entities/event.entity';
 import { EventAccessService } from './event-access.service';
+import { syncEventOrganizers } from './event-organizers';
 
 @Injectable()
 export class EventsService {
@@ -60,17 +62,21 @@ export class EventsService {
   }
 
   async create(userId: string, dto: CreateEventDto): Promise<Event> {
-    return this.events.save(
-      this.events.create({
+    return this.events.manager.transaction(async (manager) => {
+      const event = await manager.save(Event, {
         ownerId: userId,
         name: dto.name.trim(),
         type: dto.type.trim(),
         startsAt: new Date(dto.startsAt),
         location: dto.location.trim(),
+        organizadores: dto.organizadores?.length ? dto.organizadores : null,
         status: EventStatus.DRAFT,
         color: dto.color ?? '#e96f51',
-      }),
-    );
+      });
+      if (event.organizadores)
+        await syncEventOrganizers(manager, event.id, event.organizadores);
+      return event;
+    });
   }
 
   async get(userId: string, id: string): Promise<Event & { role: EventRole }> {
@@ -83,29 +89,59 @@ export class EventsService {
     userId: string,
     id: string,
     dto: UpdateEventDto,
-  ): Promise<Event> {
-    await this.access.requireRole(id, userId, EventRole.EDITOR);
-    const event = await this.events.findOne({ where: { id } });
-    if (!event)
-      throw new ApiException(
-        HttpStatus.NOT_FOUND,
-        'EVENT_NOT_FOUND',
-        'El evento no existe',
-      );
-    if (dto.version && dto.version !== event.version) {
-      throw new ApiException(
-        HttpStatus.CONFLICT,
-        'EVENT_VERSION_CONFLICT',
-        'El evento cambió desde que lo abriste',
-      );
-    }
-    if (dto.name !== undefined) event.name = dto.name.trim();
-    if (dto.type !== undefined) event.type = dto.type.trim();
-    if (dto.startsAt !== undefined) event.startsAt = new Date(dto.startsAt);
-    if (dto.location !== undefined) event.location = dto.location.trim();
-    if (dto.status !== undefined) event.status = dto.status;
-    if (dto.color !== undefined) event.color = dto.color;
-    return this.events.save(event);
+  ): Promise<Event & { role: EventRole }> {
+    const role = await this.access.requireRole(id, userId, EventRole.EDITOR);
+    return this.events.manager.transaction(async (manager) => {
+      const event = await manager.findOne(Event, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!event)
+        throw new ApiException(
+          HttpStatus.NOT_FOUND,
+          'EVENT_NOT_FOUND',
+          'El evento no existe',
+        );
+      if (dto.version && dto.version !== event.version) {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          'EVENT_VERSION_CONFLICT',
+          'El evento cambió desde que lo abriste',
+        );
+      }
+      if (
+        isWeddingEvent(event.type) &&
+        dto.type !== undefined &&
+        !isWeddingEvent(dto.type)
+      ) {
+        await manager.update(
+          Guest,
+          { eventId: id, weddingPartner: Not(IsNull()) },
+          { weddingPartner: null },
+        );
+      }
+      if (dto.organizadores !== undefined) {
+        await syncEventOrganizers(
+          manager,
+          id,
+          dto.organizadores ?? [],
+          dto.organizerOrigins,
+        );
+      }
+      await manager.update(Event, id, {
+        name: dto.name?.trim(),
+        type: dto.type?.trim(),
+        startsAt: dto.startsAt ? new Date(dto.startsAt) : undefined,
+        location: dto.location?.trim(),
+        status: dto.status,
+        color: dto.color,
+        organizadores:
+          dto.organizadores?.length === 0 ? null : dto.organizadores,
+      });
+      return Object.assign(await manager.findOneByOrFail(Event, { id }), {
+        role,
+      });
+    });
   }
 
   async remove(userId: string, id: string): Promise<{ message: string }> {

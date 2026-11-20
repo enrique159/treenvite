@@ -6,11 +6,12 @@ import { reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import EventHeader from '../../components/EventHeader.vue'
+import EventOrganizersFields from '../../components/EventOrganizersFields.vue'
 import FormFieldError from '../../components/FormFieldError.vue'
 import { useEventContext } from '../../composables/useEventContext'
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastsStore } from '../../stores/toasts'
-import type { EventAccessCode, EventInvitation, EventMember, EventRole } from '../../types'
+import type { EventAccessCode, EventInvitation, EventMember, EventOrganizerDraft, EventRole } from '../../types'
 
 const { event, eventId, events } = useEventContext()
 const router = useRouter()
@@ -24,7 +25,7 @@ const members = ref<EventMember[]>([])
 const invitations = ref<EventInvitation[]>([])
 const codes = ref<EventAccessCode[]>([])
 const revealedCode = ref('')
-const eventForm = reactive({ name: '', type: '', location: '' })
+const eventForm = reactive({ name: '', type: '', location: '', organizers: [] as EventOrganizerDraft[] })
 const invite = reactive({ email: '', role: 'editor' as EventRole })
 const code = reactive({ role: 'viewer' as EventRole, expiresAt: '' })
 
@@ -43,6 +44,10 @@ const infoRules = {
     required: helpers.withMessage('Escribe la ubicación del evento.', required),
     minLength: helpers.withMessage('La ubicación debe tener al menos 2 caracteres.', minLength(2)),
     maxLength: helpers.withMessage('La ubicación no puede superar 255 caracteres.', maxLength(255)),
+  },
+  organizers: {
+    validNames: (rows: EventOrganizerDraft[]) =>
+      rows.every(({ name }) => name.trim().length >= 1 && name.trim().length <= 160),
   },
 }
 const inviteRules = {
@@ -89,13 +94,14 @@ watch(
   (current) => {
     if (!current) return
     Object.assign(eventForm, { name: current.name, type: current.type, location: current.location })
+    eventForm.organizers = current.organizadores?.map((name, origin) => ({ name, origin })) ?? []
     infoV$.value.$reset()
     if (current?.role === 'owner') void loadAccess()
   },
   { immediate: true },
 )
 async function saveEvent() {
-  if (!event.value || !(await infoV$.value.$validate())) return
+  if (!event.value || event.value.role === 'viewer' || saving.value || !(await infoV$.value.$validate())) return
 
   saving.value = true
   try {
@@ -106,6 +112,8 @@ async function saveEvent() {
       location: eventForm.location,
       color: event.value.color,
       version: event.value.version,
+      organizadores: eventForm.organizers.length ? eventForm.organizers.map(({ name }) => name.trim()) : null,
+      organizerOrigins: eventForm.organizers.map(({ origin }) => origin),
     })
     toasts.success('Cambios guardados correctamente.')
   } catch (cause) {
@@ -244,8 +252,15 @@ async function deleteEvent() {
               />
               <FormFieldError id="settings-event-location-error" :errors="infoV$.location.$errors" />
             </div>
+            <EventOrganizersFields
+              v-model="eventForm.organizers"
+              editing
+              class="sm:col-span-2"
+              :disabled="saving || event.role === 'viewer'"
+              :invalid="infoV$.organizers.$error"
+            />
             <div class="sm:col-span-2 flex justify-stretch sm:justify-end">
-              <button class="btn btn-primary w-full sm:w-auto" :disabled="saving">
+              <button class="btn btn-primary w-full sm:w-auto" :disabled="saving || event.role === 'viewer'">
                 <span v-if="saving" class="loading loading-spinner loading-xs"></span>Guardar cambios
               </button>
             </div>

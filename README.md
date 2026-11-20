@@ -1,5 +1,7 @@
 # Treenvite
 
+Goolge Analytics: G-JRGHYGRYLN
+
 Plataforma full-stack para gestionar eventos e invitados en una tabla o árbol visual de relaciones.
 
 ## Arquitectura

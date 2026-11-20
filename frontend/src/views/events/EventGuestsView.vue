@@ -54,6 +54,11 @@ function open(guest: Guest | null = null) {
   selected.value = guest
   modal.value = true
 }
+async function quickAdd(payload: GuestPayload): Promise<void> {
+  // Alta rápida: se agrega al final de la lista sin recargar, para que el
+  // invitado nuevo quede hasta abajo y el foco no se pierda en la fila fija.
+  await guests.create(eventId.value, payload)
+}
 async function save(payload: GuestPayload) {
   busy.value = true
   try {
@@ -140,6 +145,8 @@ async function exportGuests() {
           v-if="guests.loading || guests.items.length"
           :guests="guests.items"
           :loading="guests.loading"
+          :relation-options="guests.relationSuggestions"
+          :on-quick-add="quickAdd"
           @edit="open"
         />
         <div v-if="!guests.loading && !guests.items.length" class="grid min-h-64 place-items-center text-center">

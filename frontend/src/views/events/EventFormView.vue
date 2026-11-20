@@ -5,15 +5,24 @@ import { helpers, maxLength, minLength, required } from '@vuelidate/validators'
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import FormFieldError from '../../components/FormFieldError.vue'
+import EventOrganizersFields from '../../components/EventOrganizersFields.vue'
 import { ApiError } from '../../services/api'
 import { useEventsStore } from '../../stores/events'
 import { useToastsStore } from '../../stores/toasts'
+import type { EventOrganizerDraft } from '../../types'
 
 const router = useRouter()
 const events = useEventsStore()
 const toasts = useToastsStore()
 const loading = ref(false)
-const form = reactive({ name: '', type: 'Boda', startsAt: '', location: '', color: '#e96f51' })
+const form = reactive({
+  name: '',
+  type: 'Boda',
+  startsAt: '',
+  location: '',
+  color: '#e96f51',
+  organizers: [] as EventOrganizerDraft[],
+})
 
 const rules = {
   name: {
@@ -33,6 +42,10 @@ const rules = {
     maxLength: helpers.withMessage('La ubicación no puede superar 255 caracteres.', maxLength(255)),
   },
   color: { required: helpers.withMessage('Selecciona un color para el evento.', required) },
+  organizers: {
+    validNames: (rows: EventOrganizerDraft[]) =>
+      rows.every(({ name }) => name.trim().length >= 1 && name.trim().length <= 160),
+  },
 }
 const v$ = useVuelidate(rules, form)
 
@@ -41,7 +54,12 @@ async function submit() {
 
   loading.value = true
   try {
-    const event = await events.create({ ...form, startsAt: new Date(`${form.startsAt}T12:00:00`).toISOString() })
+    const { organizers, ...fields } = form
+    const event = await events.create({
+      ...fields,
+      startsAt: new Date(`${form.startsAt}T12:00:00`).toISOString(),
+      organizadores: organizers.length ? organizers.map(({ name }) => name.trim()) : null,
+    })
     toasts.success('Evento creado correctamente.')
     await router.push(`/events/${event.id}/guests`)
   } catch (cause) {
@@ -144,6 +162,12 @@ async function submit() {
             />
             <FormFieldError id="event-color-error" :errors="v$.color.$errors" />
           </div>
+          <EventOrganizersFields
+            v-model="form.organizers"
+            class="sm:col-span-2"
+            :disabled="loading"
+            :invalid="v$.organizers.$error"
+          />
           <div class="card-actions grid grid-cols-2 sm:col-span-2 sm:flex sm:items-end sm:justify-end">
             <RouterLink to="/events" class="btn btn-ghost">Cancelar</RouterLink>
             <button class="btn btn-primary" :disabled="loading">

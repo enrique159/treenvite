@@ -1,15 +1,22 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
 import { ApiException } from '../common/api-exception';
-import { EventRole, GuestSide, RsvpStatus } from '../common/domain.enums';
+import {
+  EventRole,
+  GuestSide,
+  RsvpStatus,
+  isWeddingEvent,
+} from '../common/domain.enums';
+import { Event } from '../events/entities/event.entity';
 import { EventAccessService } from '../events/event-access.service';
 import {
   CreateGuestDto,
   GuestListQueryDto,
   UpdateGuestDto,
+  WeddingCoupleDto,
 } from './dto/guest.dto';
-import { Guest } from './entities/guest.entity';
+import { Guest, type GuestTreePosition } from './entities/guest.entity';
 import { RelationSuggestionsService } from './relation-suggestions.service';
 
 function normalizeOptionalContact(
@@ -39,7 +46,8 @@ export class GuestsService {
   async listForEvent(eventId: string, query: GuestListQueryDto) {
     const builder = this.guests
       .createQueryBuilder('guest')
-      .where('guest.eventId = :eventId', { eventId });
+      .where('guest.eventId = :eventId', { eventId })
+      .andWhere('guest.organizerOrder IS NULL');
     if (query.search) {
       builder.andWhere(
         '(guest.name LIKE :search OR guest.email LIKE :search OR guest.phone LIKE :search)',
@@ -75,7 +83,7 @@ export class GuestsService {
 
   async getForEvent(eventId: string, guestId: string): Promise<Guest> {
     const guest = await this.guests.findOne({
-      where: { id: guestId, eventId },
+      where: { id: guestId, eventId, organizerOrder: IsNull() },
     });
     if (!guest)
       throw new ApiException(
@@ -89,6 +97,104 @@ export class GuestsService {
   async tree(userId: string, eventId: string): Promise<Guest[]> {
     await this.access.requireRole(eventId, userId, EventRole.VIEWER);
     return this.guests.find({ where: { eventId }, order: { name: 'ASC' } });
+  }
+
+  async updateTreePosition(
+    userId: string,
+    eventId: string,
+    guestId: string,
+    { x, y }: GuestTreePosition,
+  ): Promise<GuestTreePosition> {
+    await this.access.requireRole(eventId, userId, EventRole.EDITOR);
+    const treePosition = { x, y };
+    const result = await this.guests.update(
+      { id: guestId, eventId, organizerOrder: IsNull() },
+      {
+        treePosition,
+        // Moving a card is independent of edits to the guest form.
+        version: () => '`version`',
+        updatedAt: () => '`updatedAt`',
+      },
+    );
+    if (result.affected !== 1) {
+      throw new ApiException(
+        HttpStatus.NOT_FOUND,
+        'GUEST_NOT_FOUND',
+        'El invitado no existe',
+      );
+    }
+    return treePosition;
+  }
+
+  async setWeddingCouple(
+    userId: string,
+    eventId: string,
+    dto: WeddingCoupleDto,
+  ): Promise<Guest[]> {
+    await this.access.requireRole(eventId, userId, EventRole.EDITOR);
+    const first = dto.firstGuestId?.toLowerCase();
+    const second = dto.secondGuestId?.toLowerCase();
+    if (first && first === second) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        'DUPLICATE_WEDDING_PARTNER',
+        'Elige dos personas distintas',
+      );
+    }
+    const slots = new Map<string, 1 | 2>();
+    if (first) slots.set(first, 1);
+    if (second) slots.set(second, 2);
+
+    return this.guests.manager.transaction(async (manager) => {
+      const event = await manager.findOne(Event, {
+        where: { id: eventId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!event || !isWeddingEvent(event.type)) {
+        throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          'EVENT_IS_NOT_WEDDING',
+          'La pareja sólo se puede definir en una boda',
+        );
+      }
+      const guests = manager.getRepository(Guest);
+      const assigned = await guests.findBy({
+        eventId,
+        weddingPartner: Not(IsNull()),
+      });
+      const changed = assigned.filter(
+        (guest) => guest.weddingPartner !== slots.get(guest.id),
+      );
+      if (changed.length) {
+        await guests.update(
+          { eventId, id: In(changed.map(({ id }) => id)) },
+          { weddingPartner: null },
+        );
+      }
+      for (const [id, weddingPartner] of slots) {
+        if (
+          assigned.some(
+            (guest) =>
+              guest.id === id &&
+              guest.weddingPartner === weddingPartner &&
+              guest.parentId === null,
+          )
+        )
+          continue;
+        const result = await guests.update(
+          { id, eventId, organizerOrder: IsNull() },
+          { weddingPartner, parentId: null },
+        );
+        if (result.affected !== 1) {
+          throw new ApiException(
+            HttpStatus.BAD_REQUEST,
+            'WEDDING_PARTNER_NOT_IN_EVENT',
+            'La persona seleccionada debe pertenecer a esta boda',
+          );
+        }
+      }
+      return guests.find({ where: { eventId }, order: { name: 'ASC' } });
+    });
   }
 
   async create(
@@ -192,15 +298,7 @@ export class GuestsService {
 
   async remove(userId: string, eventId: string, guestId: string) {
     await this.access.requireRole(eventId, userId, EventRole.EDITOR);
-    const guest = await this.guests.findOne({
-      where: { id: guestId, eventId },
-    });
-    if (!guest)
-      throw new ApiException(
-        HttpStatus.NOT_FOUND,
-        'GUEST_NOT_FOUND',
-        'El invitado no existe',
-      );
+    const guest = await this.getForEvent(eventId, guestId);
     const children = await this.guests.find({
       where: { eventId, parentId: guestId },
       select: { id: true, name: true },
@@ -220,7 +318,7 @@ export class GuestsService {
   async exportCsv(userId: string, eventId: string): Promise<string> {
     await this.access.requireRole(eventId, userId, EventRole.VIEWER);
     const guests = await this.guests.find({
-      where: { eventId },
+      where: { eventId, organizerOrder: IsNull() },
       order: { name: 'ASC' },
     });
     const status: Record<RsvpStatus, string> = {

@@ -41,3 +41,6 @@ export enum ApiTokenPermission {
   READ = 'read',
   READ_WRITE = 'read_write',
 }
+export function isWeddingEvent(type: string): boolean {
+  return type.trim().toLowerCase() === 'boda';
+}

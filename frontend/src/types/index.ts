@@ -20,6 +20,7 @@ export interface EventItem {
   type: string
   startsAt: string
   location: string
+  organizadores?: string[] | null
   status: EventStatus
   color: string
   role?: EventRole
@@ -28,10 +29,18 @@ export interface EventItem {
   updatedAt: string
 }
 
+export interface EventOrganizerDraft {
+  name: string
+  origin: number | null
+}
+
 export interface Guest {
   id: string
   eventId: string
   parentId: string | null
+  weddingPartner?: 1 | 2 | null
+  organizerOrder?: number | null
+  treePosition?: GuestTreePosition | null
   name: string
   email: string | null
   phone: string | null
@@ -43,6 +52,11 @@ export interface Guest {
   dietary: string | null
   notes: string | null
   version: number
+}
+
+export interface GuestTreePosition {
+  x: number
+  y: number
 }
 
 export interface Paginated<T> {
