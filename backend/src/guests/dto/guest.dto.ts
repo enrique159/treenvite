@@ -2,7 +2,9 @@ import { Transform, TransformFnParams, Type } from 'class-transformer';
 import {
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -11,8 +13,14 @@ import {
   Max,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { GuestSide, RsvpStatus } from '../../common/domain.enums';
+import {
+  GuestAvatar,
+  guestAvatarIcons,
+  guestAvatarModes,
+} from '../guest-avatar';
 
 function emptyContactToNull({ value }: TransformFnParams): unknown {
   if (typeof value !== 'string') return value;
@@ -37,6 +45,34 @@ export class WeddingCoupleDto {
 export class UpdateGuestTreePositionDto {
   @IsInt() @Min(-16_777_216) @Max(16_777_216) x: number;
   @IsInt() @Min(-16_777_216) @Max(16_777_216) y: number;
+}
+
+export class GuestAvatarDto implements GuestAvatar {
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.toUpperCase() : value,
+  )
+  @Matches(/^#[\dA-F]{6}$/, { message: 'Elige un color hexadecimal válido' })
+  color: string;
+
+  @IsIn(guestAvatarModes)
+  mode: GuestAvatar['mode'];
+
+  @ValidateIf(
+    (avatar: GuestAvatarDto) =>
+      avatar.mode === 'text' || avatar.text !== undefined,
+  )
+  @Transform(emptyContactToNull)
+  @Matches(/^[^\p{Cc}\p{Zl}\p{Zp}]{1,4}$/u, {
+    message: 'Escribe entre 1 y 4 caracteres para el avatar',
+  })
+  text?: string;
+
+  @ValidateIf(
+    (avatar: GuestAvatarDto) =>
+      avatar.mode === 'icon' || avatar.icon !== undefined,
+  )
+  @IsIn(guestAvatarIcons)
+  icon?: GuestAvatar['icon'];
 }
 
 export class CreateGuestDto {
@@ -68,6 +104,12 @@ export class CreateGuestDto {
   @IsOptional() @IsString() dietary?: string;
   @IsOptional() @IsString() notes?: string;
   @IsOptional() @IsUUID() parentId?: string | null;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => GuestAvatarDto)
+  avatar?: GuestAvatarDto;
 }
 
 export class UpdateGuestDto {
@@ -100,6 +142,12 @@ export class UpdateGuestDto {
   @IsOptional() @IsString() notes?: string | null;
   @IsOptional() @IsUUID() parentId?: string | null;
   @IsOptional() @IsInt() @Min(1) version?: number;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => GuestAvatarDto)
+  avatar?: GuestAvatarDto;
 }
 
 export class GuestListQueryDto {

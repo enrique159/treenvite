@@ -70,7 +70,7 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       });
   });
 
-  it('persists guest tree positions separately from guest edits', async () => {
+  it('persists guest avatars and keeps tree positions separate from guest edits', async () => {
     const validation = new ValidationPipe({ transform: true, whitelist: true });
     const metadata = {
       type: 'body' as const,
@@ -119,6 +119,10 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         name: 'Invitada',
         parentId: organizer.id,
       });
+      expect(guest.avatar).toEqual({
+        mode: 'initials',
+        color: expect.stringMatching(/^#[A-F0-9]{6}$/),
+      });
       expect(
         (await guests.getForEvent(event.id, guest.id)).treePosition,
       ).toBeNull();
@@ -142,6 +146,7 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       expect(restored).toMatchObject({
         treePosition: position,
         parentId: organizer.id,
+        avatar: guest.avatar,
         version: guest.version,
         updatedAt: guest.updatedAt,
       });
@@ -151,6 +156,17 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         version: guest.version,
       });
       expect(edited.treePosition).toEqual(position);
+      expect(edited.avatar).toEqual(guest.avatar);
+
+      const avatar = { color: '#123456', mode: 'icon', icon: 'star' } as const;
+      await guests.update(owner.id, event.id, guest.id, {
+        avatar,
+        version: edited.version,
+      });
+      expect(await guests.getForEvent(event.id, guest.id)).toMatchObject({
+        avatar,
+        treePosition: position,
+      });
     } finally {
       await guestRows.update({ eventId: event.id }, { parentId: null });
       await eventRows.delete(event.id);

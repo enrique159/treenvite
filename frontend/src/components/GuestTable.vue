@@ -5,7 +5,7 @@ import { GUEST_GROUP_OPTIONS } from '../constants/guest-options'
 import { ApiError } from '../services/api'
 import type { GuestPayload } from '../stores/guests'
 import type { Guest, GuestSide, RsvpStatus } from '../types'
-import InitialsAvatar from './InitialsAvatar.vue'
+import GuestAvatar from './GuestAvatar.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -132,7 +132,7 @@ watch(
         class="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-base-300 bg-base-100 p-3 text-left transition hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         @click="emit('edit', guest)"
       >
-        <InitialsAvatar :name="guest.name" size="md" />
+        <GuestAvatar :name="guest.name" :avatar="guest.avatar" size="md" />
         <span class="min-w-0">
           <strong class="block truncate text-sm">{{ guest.name }}</strong>
           <span class="mt-0.5 block truncate text-xs opacity-55"
@@ -197,7 +197,7 @@ watch(
           >
             <td>
               <div class="flex items-center gap-3">
-                <InitialsAvatar :name="guest.name" />
+                <GuestAvatar :name="guest.name" :avatar="guest.avatar" />
                 <div>
                   <div class="font-bold">{{ guest.name }}</div>
                   <div class="text-xs opacity-45">{{ guest.email || guest.phone || 'Sin contacto' }}</div>

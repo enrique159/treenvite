@@ -15,6 +15,24 @@ function mountModal() {
 }
 
 describe('GuestFormModal', () => {
+  it('creates a custom avatar with the selected color and icon', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('input[autocomplete="name"]').setValue('Ana Pérez')
+    await wrapper.get('input[type="color"]').setValue('#142845')
+    await wrapper.get('input[name="guest-avatar-mode"][value="icon"]').setValue()
+    await wrapper.get('button[aria-label="Estrella"]').trigger('click')
+
+    expect(wrapper.get('button[aria-label="Estrella"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('.avatar svg').exists()).toBe(true)
+
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
+      avatar: { color: '#142845', mode: 'icon', icon: 'star' },
+    })
+  })
+
   it('shows field-level validation messages instead of submitting invalid data', async () => {
     const wrapper = mountModal()
     await flushPromises()

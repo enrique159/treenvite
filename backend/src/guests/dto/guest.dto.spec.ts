@@ -82,3 +82,33 @@ describe('Guest contact DTOs', () => {
     },
   );
 });
+
+describe('Guest avatar DTOs', () => {
+  it('normalizes an avatar color and custom text', async () => {
+    const dto = plainToInstance(UpdateGuestDto, {
+      avatar: { color: '#21a0f0', mode: 'text', text: '  🍰MX  ' },
+    });
+
+    await expect(validate(dto)).resolves.toHaveLength(0);
+    expect(dto.avatar).toMatchObject({
+      color: '#21A0F0',
+      mode: 'text',
+      text: '🍰MX',
+    });
+  });
+
+  it.each([
+    null,
+    [{ color: '#FFFFFF', mode: 'initials' }],
+    { color: 'red', mode: 'initials' },
+    { color: '#FFFFFF', mode: 'text' },
+    { color: '#FFFFFF', mode: 'text', text: 'Cinco' },
+    { color: '#FFFFFF', mode: 'icon', icon: 'unknown' },
+  ])('rejects an invalid avatar: %j', async (avatar) => {
+    const dto = plainToInstance(CreateGuestDto, { name: 'Ana Pérez', avatar });
+
+    expect(await validate(dto)).toEqual([
+      expect.objectContaining({ property: 'avatar' }),
+    ]);
+  });
+});

@@ -1,3 +1,5 @@
+import type { GuestAvatar } from '../constants/guest-avatar'
+
 export type EventRole = 'viewer' | 'editor' | 'owner'
 export type EventStatus = 'draft' | 'active' | 'finished'
 export type RsvpStatus = 'pending' | 'confirmed' | 'declined'
@@ -41,6 +43,7 @@ export interface Guest {
   weddingPartner?: 1 | 2 | null
   organizerOrder?: number | null
   treePosition?: GuestTreePosition | null
+  avatar?: GuestAvatar | null
   createdAt?: string
   name: string
   email: string | null

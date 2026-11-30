@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
+import type { GuestAvatar } from '../constants/guest-avatar'
 import { apiRequest } from '../services/api'
 import type { Guest, GuestSide, GuestTreePosition, Paginated, RsvpStatus } from '../types'
 
@@ -15,6 +16,7 @@ export interface GuestPayload {
   dietary?: string | null
   notes?: string | null
   parentId?: string | null
+  avatar?: GuestAvatar
   version?: number
 }
 

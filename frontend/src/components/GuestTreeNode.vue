@@ -3,6 +3,7 @@ import { Pencil, Plus, Unlink, UserRoundPlus, UsersRound } from '@lucide/vue'
 import { Handle, NodeToolbar, Position } from '@xyflow/vue'
 import { computed } from 'vue'
 import type { Guest } from '../types'
+import GuestAvatar from './GuestAvatar.vue'
 import InitialsAvatar from './InitialsAvatar.vue'
 
 const props = defineProps<{
@@ -58,7 +59,8 @@ const subtitle = computed(() =>
       :class="{ 'opacity-0': !hasParent }"
     />
     <div class="flex min-w-0 items-center gap-2.5">
-      <InitialsAvatar :name="guest.name" size="md" :tone="hasParent || organizer ? 'accent' : 'primary'" />
+      <InitialsAvatar v-if="organizer" :name="guest.name" size="md" />
+      <GuestAvatar v-else :name="guest.name" :avatar="guest.avatar" size="md" />
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm font-bold" :title="guest.name">{{ guest.name }}</p>
         <p v-if="organizer" class="mt-1 flex items-center gap-1 text-xs font-semibold text-secondary">

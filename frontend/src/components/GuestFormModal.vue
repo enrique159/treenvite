@@ -2,11 +2,13 @@
 import useVuelidate from '@vuelidate/core'
 import { between, email, helpers, integer, maxLength, minLength, required } from '@vuelidate/validators'
 import { nextTick, reactive, watch } from 'vue'
+import { randomGuestAvatar, validGuestAvatarText, type GuestAvatar } from '../constants/guest-avatar'
 import { GUEST_GROUP_OPTIONS } from '../constants/guest-options'
 import type { Guest, GuestSide, RsvpStatus } from '../types'
 import type { GuestPayload } from '../stores/guests'
 import EditableCombobox from './EditableCombobox.vue'
 import FormFieldError from './FormFieldError.vue'
+import GuestAvatarEditor from './GuestAvatarEditor.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -33,6 +35,7 @@ interface GuestFormState {
   dietary: string
   notes: string
   parentId: string | null
+  avatar: GuestAvatar
 }
 
 const form = reactive<GuestFormState>({
@@ -47,6 +50,7 @@ const form = reactive<GuestFormState>({
   dietary: '',
   notes: '',
   parentId: null,
+  avatar: randomGuestAvatar(),
 })
 
 const rules = {
@@ -76,6 +80,12 @@ const rules = {
     integer: helpers.withMessage('Usa un número entero.', integer),
     between: helpers.withMessage('Debe estar entre 0 y 20.', between(0, 20)),
   },
+  avatar: {
+    text: helpers.withMessage(
+      'Escribe entre 1 y 4 caracteres para el avatar.',
+      (avatar: GuestAvatar) => avatar.mode !== 'text' || validGuestAvatarText(avatar.text ?? ''),
+    ),
+  },
 }
 
 const v$ = useVuelidate(rules, form)
@@ -83,6 +93,7 @@ const v$ = useVuelidate(rules, form)
 watch(
   () => [props.open, props.guest, props.parentId] as const,
   () => {
+    if (!props.open) return
     const guest = props.guest
     Object.assign(form, {
       name: guest?.name ?? '',
@@ -96,6 +107,7 @@ watch(
       dietary: guest?.dietary ?? '',
       notes: guest?.notes ?? '',
       parentId: guest?.parentId ?? props.parentId ?? null,
+      avatar: guest?.avatar ? { ...guest.avatar } : randomGuestAvatar(),
     })
     void nextTick(() => v$.value.$reset())
   },
@@ -112,6 +124,7 @@ function maskPhone(event: Event): void {
 async function submit(): Promise<void> {
   if (!(await v$.value.$validate())) return
   const relationLabel = form.relationLabel.trim() || 'Invitado'
+  const { color, mode, text, icon } = form.avatar
   const payload: GuestPayload = {
     name: form.name.trim(),
     email: form.email.trim() || null,
@@ -123,6 +136,7 @@ async function submit(): Promise<void> {
     dietary: form.dietary.trim() || null,
     notes: form.notes.trim() || null,
     parentId: form.parentId,
+    avatar: { color, mode, ...(mode === 'text' && { text: text?.trim() }), ...(mode === 'icon' && { icon }) },
     version: props.guest?.version,
   }
   if (!props.guest || relationLabel !== props.guest.relationLabel) payload.relationLabel = relationLabel
@@ -154,6 +168,9 @@ async function submit(): Promise<void> {
           />
           <FormFieldError id="guest-name-error" :errors="v$.name.$errors" />
         </label>
+        <GuestAvatarEditor v-model="form.avatar" class="sm:col-span-2" :name="form.name" :invalid="v$.avatar.$error">
+          <FormFieldError id="guest-avatar-error" :errors="v$.avatar.$errors" />
+        </GuestAvatarEditor>
         <label class="grid content-start gap-1.5">
           <span class="text-xs font-semibold">Correo <span class="font-normal opacity-50">(opcional)</span></span>
           <input

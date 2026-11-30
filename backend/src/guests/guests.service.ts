@@ -1,4 +1,8 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import {
+  HttpStatus,
+  Injectable,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository } from 'typeorm';
 import { ApiException } from '../common/api-exception';
@@ -17,6 +21,11 @@ import {
   WeddingCoupleDto,
 } from './dto/guest.dto';
 import { Guest, type GuestTreePosition } from './entities/guest.entity';
+import {
+  createGuestAvatar,
+  guestAvatarColors,
+  type GuestAvatar,
+} from './guest-avatar';
 import { RelationSuggestionsService } from './relation-suggestions.service';
 
 function normalizeOptionalContact(
@@ -30,13 +39,46 @@ function normalizeOptionalEmail(value: string | null | undefined) {
   return normalizeOptionalContact(value)?.toLowerCase() ?? null;
 }
 
+function normalizeAvatar({
+  color,
+  mode,
+  text,
+  icon,
+}: GuestAvatar): GuestAvatar {
+  return {
+    color,
+    mode,
+    ...(mode === 'text' && { text }),
+    ...(mode === 'icon' && { icon }),
+  };
+}
+
 @Injectable()
-export class GuestsService {
+export class GuestsService implements OnApplicationBootstrap {
   constructor(
     @InjectRepository(Guest) private readonly guests: Repository<Guest>,
     private readonly access: EventAccessService,
     private readonly relationSuggestions: RelationSuggestionsService,
   ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    // Keep colors stable for guests created before the avatar column existed.
+    await this.guests
+      .createQueryBuilder()
+      .update(Guest)
+      .set({
+        avatar: () =>
+          "JSON_OBJECT('color', ELT(1 + FLOOR(RAND() * :colorCount), :...avatarColors), 'mode', 'initials')",
+        version: () => '`version`',
+        updatedAt: () => '`updatedAt`',
+      })
+      .where('avatar IS NULL AND organizerOrder IS NULL')
+      .setParameters({
+        colorCount: guestAvatarColors.length,
+        avatarColors: guestAvatarColors,
+      })
+      .execute();
+  }
 
   async list(userId: string, eventId: string, query: GuestListQueryDto) {
     await this.access.requireRole(eventId, userId, EventRole.VIEWER);
@@ -222,6 +264,7 @@ export class GuestsService {
         companions: dto.companions ?? 0,
         dietary: dto.dietary?.trim() ?? null,
         notes: dto.notes?.trim() ?? null,
+        avatar: dto.avatar ? normalizeAvatar(dto.avatar) : createGuestAvatar(),
       }),
     );
   }
@@ -284,6 +327,7 @@ export class GuestsService {
         companions: guest.companions,
         dietary: guest.dietary,
         notes: guest.notes,
+        ...(dto.avatar && { avatar: normalizeAvatar(dto.avatar) }),
       },
     );
     if (result.affected !== 1) {

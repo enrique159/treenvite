@@ -11,6 +11,7 @@ import {
 } from 'typeorm';
 import { GuestSide, RsvpStatus } from '../../common/domain.enums';
 import { Event } from '../../events/entities/event.entity';
+import type { GuestAvatar } from '../guest-avatar';
 
 export interface GuestTreePosition {
   x: number;
@@ -41,6 +42,9 @@ export class Guest {
 
   @Column({ type: 'json', nullable: true })
   treePosition: GuestTreePosition | null;
+
+  @Column({ type: 'json', nullable: true })
+  avatar: GuestAvatar | null;
 
   @ManyToOne(() => Guest, (guest) => guest.children, {
     nullable: true,
