@@ -174,6 +174,65 @@ describeWithDatabase('Treenvite API (e2e)', () => {
     }
   });
 
+  it('persists companion names and keeps them aligned with the number of seats', async () => {
+    const users = app.get<Repository<User>>(getRepositoryToken(User));
+    const eventRows = app.get<Repository<Event>>(getRepositoryToken(Event));
+    const events = app.get(EventsService);
+    const guests = app.get(GuestsService);
+    const owner = await users.save({
+      name: 'Cuenta de prueba',
+      email: `companions-${Date.now()}@example.com`,
+    });
+    const event = await events.create(owner.id, {
+      name: 'Cena de prueba',
+      type: 'Cena',
+      startsAt: '2027-04-12T18:00:00Z',
+      location: 'Mazatlán',
+      organizadores: ['Organización'],
+    });
+    try {
+      const guest = await guests.create(owner.id, event.id, {
+        name: 'Ana Pérez',
+        companions: 3,
+        companionNames: ['', '  María López  ', 'Jorge Díaz'],
+      });
+      await expect(
+        guests.getForEvent(event.id, guest.id),
+      ).resolves.toMatchObject({
+        companions: 3,
+        companionNames: ['', 'María López', 'Jorge Díaz'],
+      });
+      await expect(
+        guests.updateForEvent(event.id, guest.id, {
+          notes: 'Llegan juntos',
+          version: guest.version,
+        }),
+      ).resolves.toMatchObject({
+        companionNames: ['', 'María López', 'Jorge Díaz'],
+      });
+      await expect(
+        guests.updateForEvent(event.id, guest.id, { companions: 2 }),
+      ).resolves.toMatchObject({
+        companions: 2,
+        companionNames: ['', 'María López'],
+      });
+      await expect(
+        guests.updateForEvent(event.id, guest.id, {
+          companions: 1,
+          companionNames: ['María López', 'Jorge Díaz'],
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'TOO_MANY_COMPANION_NAMES' }),
+      });
+      await expect(
+        guests.updateForEvent(event.id, guest.id, { companions: 0 }),
+      ).resolves.toMatchObject({ companions: 0, companionNames: null });
+    } finally {
+      await eventRows.delete(event.id);
+      await users.delete(owner.id);
+    }
+  });
+
   it('stores organizer names and preserves their guest branches across edits', async () => {
     const validation = new ValidationPipe({ transform: true, whitelist: true });
     const metadata = { type: 'body' as const, metatype: UpdateEventDto };

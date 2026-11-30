@@ -1,5 +1,7 @@
 import { Transform, TransformFnParams, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEmail,
   IsEnum,
   IsIn,
@@ -11,6 +13,7 @@ import {
   Length,
   Matches,
   Max,
+  MaxLength,
   Min,
   ValidateIf,
   ValidateNested,
@@ -75,7 +78,18 @@ export class GuestAvatarDto implements GuestAvatar {
   icon?: GuestAvatar['icon'];
 }
 
-export class CreateGuestDto {
+class GuestCompanionsDto {
+  @IsOptional() @IsInt() @Min(0) @Max(20) companions?: number;
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(160, { each: true })
+  companionNames?: string[];
+}
+
+export class CreateGuestDto extends GuestCompanionsDto {
   @IsString() @Length(2, 160) name: string;
   @Transform(emptyContactToNull)
   @IsOptional()
@@ -100,7 +114,6 @@ export class CreateGuestDto {
   relationLabel?: string;
   @IsOptional() @IsEnum(GuestSide) invitedBySide?: GuestSide | null;
   @IsOptional() @IsEnum(RsvpStatus) rsvp?: RsvpStatus;
-  @IsOptional() @IsInt() @Min(0) @Max(20) companions?: number;
   @IsOptional() @IsString() dietary?: string;
   @IsOptional() @IsString() notes?: string;
   @IsOptional() @IsUUID() parentId?: string | null;
@@ -112,7 +125,7 @@ export class CreateGuestDto {
   avatar?: GuestAvatarDto;
 }
 
-export class UpdateGuestDto {
+export class UpdateGuestDto extends GuestCompanionsDto {
   @IsOptional() @IsString() @Length(2, 160) name?: string;
   @Transform(emptyContactToNull)
   @IsOptional()
@@ -137,7 +150,6 @@ export class UpdateGuestDto {
   relationLabel?: string;
   @IsOptional() @IsEnum(GuestSide) invitedBySide?: GuestSide | null;
   @IsOptional() @IsEnum(RsvpStatus) rsvp?: RsvpStatus;
-  @IsOptional() @IsInt() @Min(0) @Max(20) companions?: number;
   @IsOptional() @IsString() dietary?: string | null;
   @IsOptional() @IsString() notes?: string | null;
   @IsOptional() @IsUUID() parentId?: string | null;

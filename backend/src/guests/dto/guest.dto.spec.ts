@@ -112,3 +112,30 @@ describe('Guest avatar DTOs', () => {
     ]);
   });
 });
+
+describe('Guest companion names', () => {
+  it('accepts names and empty slots in create and update requests', async () => {
+    const fields = { companions: 2, companionNames: ['', 'María López'] };
+    await expect(
+      validate(
+        plainToInstance(CreateGuestDto, { name: 'Ana Pérez', ...fields }),
+      ),
+    ).resolves.toHaveLength(0);
+    await expect(
+      validate(plainToInstance(UpdateGuestDto, fields)),
+    ).resolves.toHaveLength(0);
+  });
+
+  it.each([
+    ['María López'],
+    [[null]],
+    [['a'.repeat(161)]],
+    [Array(21).fill('María López')],
+  ])('rejects invalid companion names: %j', async (companionNames) => {
+    const dto = plainToInstance(UpdateGuestDto, { companionNames });
+
+    expect(await validate(dto)).toEqual([
+      expect.objectContaining({ property: 'companionNames' }),
+    ]);
+  });
+});

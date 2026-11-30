@@ -13,6 +13,7 @@ export interface GuestPayload {
   invitedBySide?: GuestSide | null
   rsvp?: RsvpStatus
   companions?: number
+  companionNames?: string[]
   dietary?: string | null
   notes?: string | null
   parentId?: string | null

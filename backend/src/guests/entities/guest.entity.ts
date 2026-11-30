@@ -83,6 +83,9 @@ export class Guest {
   @Column({ type: 'int', unsigned: true, default: 0 })
   companions: number;
 
+  @Column({ type: 'json', nullable: true })
+  companionNames: string[] | null;
+
   @Column({ type: 'text', nullable: true })
   dietary: string | null;
 

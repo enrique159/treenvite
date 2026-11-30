@@ -39,6 +39,23 @@ function normalizeOptionalEmail(value: string | null | undefined) {
   return normalizeOptionalContact(value)?.toLowerCase() ?? null;
 }
 
+function resolveCompanionNames(
+  companions: number,
+  names?: string[],
+  currentNames?: string[] | null,
+): string[] | null {
+  if (names && names.length > companions) {
+    throw new ApiException(
+      HttpStatus.BAD_REQUEST,
+      'TOO_MANY_COMPANION_NAMES',
+      'La lista de nombres supera el número de acompañantes',
+    );
+  }
+  const updatedNames =
+    names?.map((name) => name.trim()) ?? currentNames?.slice(0, companions);
+  return updatedNames?.some(Boolean) ? updatedNames : null;
+}
+
 function normalizeAvatar({
   color,
   mode,
@@ -245,6 +262,11 @@ export class GuestsService implements OnApplicationBootstrap {
     dto: CreateGuestDto,
   ): Promise<Guest> {
     await this.access.requireRole(eventId, userId, EventRole.EDITOR);
+    const companions = dto.companions ?? 0;
+    const companionNames = resolveCompanionNames(
+      companions,
+      dto.companionNames,
+    );
     await this.validateParent(eventId, dto.parentId ?? null);
     const relationLabel = await this.relationSuggestions.resolve(
       eventId,
@@ -261,7 +283,8 @@ export class GuestsService implements OnApplicationBootstrap {
         relationLabel,
         invitedBySide: dto.invitedBySide ?? null,
         rsvp: dto.rsvp ?? RsvpStatus.PENDING,
-        companions: dto.companions ?? 0,
+        companions,
+        companionNames,
         dietary: dto.dietary?.trim() ?? null,
         notes: dto.notes?.trim() ?? null,
         avatar: dto.avatar ? normalizeAvatar(dto.avatar) : createGuestAvatar(),
@@ -292,6 +315,12 @@ export class GuestsService implements OnApplicationBootstrap {
         'El invitado cambió desde que lo abriste',
       );
     }
+    const companions = dto.companions ?? guest.companions;
+    const companionNames = resolveCompanionNames(
+      companions,
+      dto.companionNames,
+      guest.companionNames,
+    );
     if (dto.parentId !== undefined) {
       await this.validateParent(eventId, dto.parentId, guestId);
       guest.parentId = dto.parentId;
@@ -310,7 +339,6 @@ export class GuestsService implements OnApplicationBootstrap {
     if (dto.invitedBySide !== undefined)
       guest.invitedBySide = dto.invitedBySide;
     if (dto.rsvp !== undefined) guest.rsvp = dto.rsvp;
-    if (dto.companions !== undefined) guest.companions = dto.companions;
     if (dto.dietary !== undefined) guest.dietary = dto.dietary?.trim() ?? null;
     if (dto.notes !== undefined) guest.notes = dto.notes?.trim() ?? null;
     const result = await this.guests.update(
@@ -324,7 +352,8 @@ export class GuestsService implements OnApplicationBootstrap {
         relationLabel: guest.relationLabel,
         invitedBySide: guest.invitedBySide,
         rsvp: guest.rsvp,
-        companions: guest.companions,
+        companions,
+        companionNames,
         dietary: guest.dietary,
         notes: guest.notes,
         ...(dto.avatar && { avatar: normalizeAvatar(dto.avatar) }),

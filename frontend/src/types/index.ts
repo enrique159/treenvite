@@ -53,6 +53,7 @@ export interface Guest {
   invitedBySide: GuestSide | null
   rsvp: RsvpStatus
   companions: number
+  companionNames?: string[] | null
   dietary: string | null
   notes: string | null
   version: number

@@ -18,6 +18,7 @@ describe('GuestFormModal', () => {
   it('creates a custom avatar with the selected color and icon', async () => {
     const wrapper = mountModal()
     await wrapper.get('input[autocomplete="name"]').setValue('Ana Pérez')
+    await wrapper.get('[role="tab"]:nth-child(2)').trigger('click')
     await wrapper.get('input[type="color"]').setValue('#142845')
     await wrapper.get('input[name="guest-avatar-mode"][value="icon"]').setValue()
     await wrapper.get('button[aria-label="Estrella"]').trigger('click')
@@ -37,11 +38,45 @@ describe('GuestFormModal', () => {
     const wrapper = mountModal()
     await flushPromises()
 
+    const tabs = wrapper.findAll('[role="tab"]')
+    await tabs[0]!.trigger('keydown', { key: 'End' })
+    expect(tabs[2]!.attributes('aria-selected')).toBe('true')
+
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
+    expect(tabs[0]!.attributes('aria-selected')).toBe('true')
     expect(wrapper.text()).toContain('El nombre es obligatorio.')
     expect(wrapper.emitted('save')).toBeUndefined()
+  })
+
+  it('retains companion names across tab changes and submits only the visible slots', async () => {
+    const wrapper = mountModal()
+    const [information, customization, extras] = wrapper.findAll('[role="tab"]')
+    await wrapper.get('input[autocomplete="name"]').setValue('Ana Pérez')
+    await extras!.trigger('click')
+    const count = wrapper.get('#guest-companions')
+    await count.setValue('3')
+    const names = () => wrapper.findAll<HTMLInputElement>('fieldset input[maxlength="160"]')
+    expect(names()).toHaveLength(3)
+    await names()[1]!.setValue('  María López  ')
+    await names()[2]!.setValue('Jorge Díaz')
+    await wrapper.get('textarea').setValue('Llegan juntos')
+    await customization!.trigger('click')
+    await extras!.trigger('click')
+    expect(names()[1]!.element.value).toBe('  María López  ')
+
+    await count.setValue('2')
+    expect(names()).toHaveLength(2)
+    await information!.trigger('click')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
+      companions: 2,
+      companionNames: ['', 'María López'],
+      notes: 'Llegan juntos',
+    })
   })
 
   it('keeps email optional and masks phone input to digits', async () => {
@@ -96,7 +131,7 @@ describe('GuestFormModal', () => {
       relationLabel: 'Invitado/a',
       invitedBySide: null,
       rsvp: 'pending',
-      companions: 0,
+      companions: 2,
       dietary: null,
       notes: null,
       version: 1,
@@ -104,6 +139,10 @@ describe('GuestFormModal', () => {
     const wrapper = mount(GuestFormModal, {
       props: { open: true, guest: legacyGuest, guests: [legacyGuest] },
     })
+
+    await wrapper.get('[role="tab"]:last-child').trigger('click')
+    const names = wrapper.findAll<HTMLInputElement>('fieldset input[maxlength="160"]')
+    expect(names.map(({ element }) => element.value)).toEqual(['', ''])
 
     await wrapper.get('input[autocomplete="name"]').setValue('Ana Pérez López')
     await wrapper.get('form').trigger('submit')
