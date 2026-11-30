@@ -51,6 +51,44 @@ describe('GuestTree', () => {
     expect(nodes.find(({ id }) => id === 'independent')?.position.y).toBeGreaterThan(0)
     expect(edges.map(({ source, target }) => [source, target])).toEqual([['organizer', 'linked']])
   })
+
+  it('places the first child directly below a moved parent and extends the row in creation order', () => {
+    const parent = { ...guest('parent', null), treePosition: { x: 448, y: 320 } }
+    const first = { ...guest('Zulu', parent.id), createdAt: '2026-10-01T10:00:00.000Z' }
+    const second = { ...guest('Alpha', parent.id), createdAt: '2026-10-01T10:01:00.000Z' }
+    const third = { ...guest('Beta', parent.id), createdAt: '2026-10-01T10:02:00.000Z' }
+
+    const firstPosition = layoutGuestTree([parent, first]).nodes[1]!.position
+    expect(firstPosition.x).toBe(parent.treePosition.x)
+    expect(firstPosition.y).toBeGreaterThan(parent.treePosition.y + guestNodeHeight)
+
+    // The API sorts by name when the canvas reloads.
+    const { nodes } = layoutGuestTree([second, third, parent, first])
+    const positions = new Map(nodes.map(({ id, position }) => [id, position]))
+    expect(positions.get(first.id)).toEqual(firstPosition)
+    expect(positions.get(second.id)?.y).toBe(firstPosition.y)
+    expect(positions.get(second.id)?.x).toBeGreaterThan(firstPosition.x + guestNodeWidth)
+    expect(positions.get(third.id)?.y).toBe(firstPosition.y)
+    expect(positions.get(third.id)?.x).toBeGreaterThan(positions.get(second.id)!.x + guestNodeWidth)
+  })
+
+  it('uses the visible rightmost sibling to place new children while a move is being saved', () => {
+    const { nodes } = layoutGuestTree(
+      [
+        guest('parent', null),
+        { ...guest('first', 'parent'), treePosition: { x: 0, y: 192 } },
+        { ...guest('second', 'parent'), treePosition: { x: 288, y: 192 } },
+        guest('third', 'parent'),
+      ],
+      { first: { x: 640, y: 384 } },
+    )
+
+    expect(nodes[1]?.position).toEqual({ x: 640, y: 384 })
+    expect(nodes[2]?.position).toEqual({ x: 288, y: 192 })
+    expect(nodes[3]?.position.y).toBe(384)
+    expect(nodes[3]?.position.x).toBeGreaterThan(640 + guestNodeWidth)
+  })
+
   it('renders the empty state before any guests are added', () => {
     const wrapper = mount(GuestTree, {
       props: { guests: [], editable: true, busy: false },

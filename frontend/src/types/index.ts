@@ -41,6 +41,7 @@ export interface Guest {
   weddingPartner?: 1 | 2 | null
   organizerOrder?: number | null
   treePosition?: GuestTreePosition | null
+  createdAt?: string
   name: string
   email: string | null
   phone: string | null

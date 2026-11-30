@@ -5,8 +5,8 @@ export const guestNodeWidth = 248
 export const guestNodeHeight = 112
 export const guestTreeGridSize = 16
 export const mainRowMinGuestY = guestNodeHeight + guestTreeGridSize
-const columnGap = 36
-const levelGap = 74
+const columnGap = 40
+const levelGap = 80
 const rowWidth = 4 * guestNodeWidth + 3 * columnGap
 
 export type GuestFlowNode = Node<{ guest: Guest; hasChildren: boolean }, 'guest'>
@@ -22,11 +22,13 @@ interface Branch {
   children: Branch[]
   width: number
   height: number
-  left: number
-  top: number
+  position: XYPosition
 }
 
-export function layoutGuestTree(guests: Guest[]): { nodes: GuestFlowNode[]; edges: Edge[] } {
+export function layoutGuestTree(
+  guests: Guest[],
+  pendingPositions?: Readonly<Record<string, XYPosition>>,
+): { nodes: GuestFlowNode[]; edges: Edge[] } {
   const branches = new Map<string, Branch>()
   for (const guest of guests) {
     branches.set(guest.id, {
@@ -35,8 +37,7 @@ export function layoutGuestTree(guests: Guest[]): { nodes: GuestFlowNode[]; edge
       children: [],
       width: guestNodeWidth,
       height: guestNodeHeight,
-      left: 0,
-      top: 0,
+      position: { x: 0, y: 0 },
     })
   }
 
@@ -61,6 +62,12 @@ export function layoutGuestTree(guests: Guest[]): { nodes: GuestFlowNode[]; edge
   // Compute subtree dimensions from the leaves up, then position from the roots down.
   const ordered = [...organizers, ...roots]
   for (const branch of ordered) {
+    // The tree API returns guests by name, so use creation order within each branch.
+    branch.children.sort((left, right) => {
+      const createdAt = left.guest.createdAt ?? ''
+      const order = createdAt.localeCompare(right.guest.createdAt ?? '')
+      return order || (createdAt ? left.guest.id.localeCompare(right.guest.id) : 0)
+    })
     for (const child of branch.children) ordered.push(child)
   }
   for (let index = ordered.length - 1; index >= 0; index -= 1) {
@@ -70,12 +77,18 @@ export function layoutGuestTree(guests: Guest[]): { nodes: GuestFlowNode[]; edge
     branch.height += levelGap + branch.children.reduce((height, child) => Math.max(height, child.height), 0)
   }
 
+  function place(branch: Branch, automaticPosition: XYPosition) {
+    const anchored = branch.guest.organizerOrder != null
+    const saved = anchored ? undefined : (pendingPositions?.[branch.guest.id] ?? branch.guest.treePosition)
+    branch.position = snapGuestPosition(saved ?? automaticPosition, organizers.length > 0 && !anchored)
+  }
+
   let left = 0
   let top = 0
   let rowHeight = 0
   let mainRowWidth = 0
   for (const root of organizers) {
-    root.left = mainRowWidth
+    place(root, { x: mainRowWidth, y: 0 })
     mainRowWidth += root.width + columnGap
     top = Math.max(top, root.height + levelGap)
   }
@@ -85,19 +98,21 @@ export function layoutGuestTree(guests: Guest[]): { nodes: GuestFlowNode[]; edge
       top += rowHeight + levelGap
       rowHeight = 0
     }
-    root.left = left
-    root.top = top
+    place(root, { x: left, y: top })
     left += root.width + columnGap
     rowHeight = Math.max(rowHeight, root.height)
   }
 
   const edges: Edge[] = []
   const nodes = ordered.map<GuestFlowNode>((branch) => {
-    let childLeft = branch.left
+    let childPosition = { x: branch.position.x, y: branch.position.y + guestNodeHeight + levelGap }
+    let rightmostChild: Branch | undefined
+    let nextColumn = -Infinity
     for (const child of branch.children) {
-      child.left = childLeft
-      child.top = branch.top + guestNodeHeight + levelGap
-      childLeft += child.width + columnGap
+      place(child, childPosition)
+      if (!rightmostChild || child.position.x >= rightmostChild.position.x) rightmostChild = child
+      nextColumn = Math.max(nextColumn, child.position.x + child.width + columnGap)
+      childPosition = { x: nextColumn, y: rightmostChild.position.y }
     }
     if (branch.parent) {
       edges.push({
@@ -109,14 +124,12 @@ export function layoutGuestTree(guests: Guest[]): { nodes: GuestFlowNode[]; edge
         markerEnd: { type: MarkerType.ArrowClosed, width: 13, height: 13 },
       })
     }
-    const position = { x: branch.left + (branch.width - guestNodeWidth) / 2, y: branch.top }
     const anchored = branch.guest.organizerOrder != null
     const belowMainRow = organizers.length > 0 && !anchored
-    const saved = anchored ? null : branch.guest.treePosition
     return {
       id: branch.guest.id,
       type: 'guest',
-      position: snapGuestPosition(saved ?? position, belowMainRow),
+      position: branch.position,
       width: guestNodeWidth,
       height: guestNodeHeight,
       ...(anchored && { draggable: false }),

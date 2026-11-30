@@ -36,7 +36,7 @@ const emit = defineEmits<{
   positionChange: [guestId: string, position: XYPosition]
 }>()
 const flow = setupVueFlow<GuestFlowNode>()
-const layout = computed(() => layoutGuestTree(props.guests))
+const layout = computed(() => layoutGuestTree(props.guests, props.pendingPositions))
 const guestCount = computed(() => props.guests.filter((guest) => guest.organizerOrder == null).length)
 const hasMainRoots = computed(() => guestCount.value < props.guests.length)
 const nodes = shallowRef<GuestFlowNode[]>([])
@@ -71,15 +71,14 @@ const ariaLabels = {
 }
 
 watch(
-  [layout, () => props.pendingPositions],
-  ([{ nodes: positioned }, pending]) => {
+  layout,
+  ({ nodes: positioned }) => {
     const previousNodes = new Map(nodes.value.map((node) => [node.id, node]))
     nodes.value = positioned.map((node) => {
       const previous = previousNodes.get(node.id)
-      const placement = node.draggable !== false ? pending?.[node.id] : undefined
       return {
         ...node,
-        position: previous?.dragging ? previous.position : (placement ?? node.position),
+        position: previous?.dragging ? previous.position : node.position,
         dragging: previous?.dragging,
         selected: previous?.selected,
         measured: previous?.measured,
