@@ -125,19 +125,19 @@ watch(
     <span class="loading loading-spinner loading-lg text-primary"></span>
   </div>
   <div v-else>
-    <div class="grid gap-2 p-3 sm:hidden">
+    <div class="grid gap-1.5 p-2 sm:hidden">
       <button
         v-for="guest in guests"
         :key="guest.id"
-        class="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-base-300 bg-base-100 p-3 text-left transition hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        class="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-base-300 bg-base-100 px-2.5 py-2 text-left transition hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         @click="emit('edit', guest)"
       >
-        <GuestAvatar :name="guest.name" :avatar="guest.avatar" size="md" />
+        <GuestAvatar :name="guest.name" :avatar="guest.avatar" size="sm" />
         <span class="min-w-0">
-          <strong class="block truncate text-sm">{{ guest.name }}</strong>
-          <span class="mt-0.5 block truncate text-xs opacity-55"
-            >{{ guest.relationLabel }} · {{ guest.invitedBySide ? side[guest.invitedBySide] : 'Sin parte' }} ·
-            {{ guest.groupName }}</span
+          <strong class="block truncate text-sm leading-tight">{{ guest.name }}</strong>
+          <span class="block truncate text-xs opacity-55"
+            >{{ guest.relationLabel }} · {{ guest.groupName }} · {{ guest.companions + 1 }}
+            pers.</span
           >
         </span>
         <span
@@ -184,7 +184,7 @@ watch(
             <th>Relación</th>
             <th>Por parte de</th>
             <th>Confirmación</th>
-            <th>Acomp.</th>
+            <th class="text-right">Personas</th>
             <th></th>
           </tr>
         </thead>
@@ -222,7 +222,10 @@ watch(
                 >{{ status[guest.rsvp] }}</span
               >
             </td>
-            <td>{{ guest.companions }}</td>
+            <td class="text-right">
+              <span class="font-semibold">{{ guest.companions + 1 }}</span>
+              <span v-if="guest.companions > 0" class="ml-1 text-xs opacity-55">(+{{ guest.companions }})</span>
+            </td>
             <td>
               <button
                 class="btn btn-ghost btn-square btn-sm"

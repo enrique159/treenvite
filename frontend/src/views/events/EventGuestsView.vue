@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckCircle2, Download, Plus, Search, UserPlus, UsersRound } from '@lucide/vue'
+import { CheckCircle2, Download, Plus, Search, UserPlus, Users, UsersRound } from '@lucide/vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import EventHeader from '../../components/EventHeader.vue'
@@ -21,8 +21,14 @@ const modal = ref(false)
 const selected = ref<Guest | null>(null)
 const pendingRemoval = ref<Guest | null>(null)
 const busy = ref(false)
+const totalCompanions = computed(() => guests.items.reduce((sum, g) => sum + g.companions, 0))
+const confirmedGuests = computed(() => guests.items.filter((g) => g.rsvp === 'confirmed').length)
+const confirmedPersons = computed(() =>
+  guests.items.filter((g) => g.rsvp === 'confirmed').reduce((sum, g) => sum + 1 + g.companions, 0),
+)
+const totalPersons = computed(() => guests.total + totalCompanions.value)
 const params = computed(() => {
-  const value = new URLSearchParams({ page: String(page.value), limit: '50' })
+  const value = new URLSearchParams({ page: String(page.value), limit: '200' })
   if (search.value) value.set('search', search.value)
   if (rsvp.value !== 'all') value.set('rsvp', rsvp.value)
   return value
@@ -104,25 +110,48 @@ async function exportGuests() {
   <div v-if="event">
     <EventHeader :event="event" />
     <div class="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-      <section class="mb-5 grid grid-cols-3 gap-2 sm:gap-3">
-        <div class="stat min-w-0 rounded-xl border border-base-300 bg-base-100 p-3 sm:p-5">
-          <div class="stat-figure hidden text-primary sm:block"><UsersRound class="size-6" /></div>
-          <div class="stat-title truncate text-[10px] sm:text-xs">Invitados</div>
-          <div class="stat-value font-display text-3xl sm:text-4xl">{{ guests.total }}</div>
-        </div>
-        <div class="stat min-w-0 rounded-xl border border-base-300 bg-base-100 p-3 sm:p-5">
-          <div class="stat-figure hidden text-success sm:block"><CheckCircle2 class="size-6" /></div>
-          <div class="stat-title truncate text-[10px] sm:text-xs">Confirmados</div>
-          <div class="stat-value font-display text-3xl text-success sm:text-4xl">
-            {{ guests.items.filter((g) => g.rsvp === 'confirmed').length }}
+      <section class="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4" aria-label="Resumen de invitados">
+        <div
+          class="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-base-300 bg-base-100 px-3 py-2"
+        >
+          <div class="min-w-0">
+            <p class="truncate text-[11px] leading-tight opacity-60">Invitados</p>
+            <p class="font-display text-xl leading-tight">{{ guests.total }}</p>
           </div>
+          <UsersRound class="size-4 shrink-0 text-primary" />
         </div>
-        <div class="stat min-w-0 rounded-xl border border-base-300 bg-base-100 p-3 sm:p-5">
-          <div class="stat-figure hidden text-secondary sm:block"><UserPlus class="size-6" /></div>
-          <div class="stat-title truncate text-[10px] sm:text-xs">Acompañantes</div>
-          <div class="stat-value font-display text-3xl sm:text-4xl">
-            {{ guests.items.reduce((sum, g) => sum + g.companions, 0) }}
+        <div
+          class="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-base-300 bg-base-100 px-3 py-2"
+        >
+          <div class="min-w-0">
+            <p class="truncate text-[11px] leading-tight opacity-60">Confirmados</p>
+            <p class="font-display text-xl leading-tight text-success">
+              {{ confirmedGuests }}
+              <span class="font-sans text-[11px] font-normal opacity-60">{{ confirmedPersons }} pers.</span>
+            </p>
           </div>
+          <CheckCircle2 class="size-4 shrink-0 text-success" />
+        </div>
+        <div
+          class="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-base-300 bg-base-100 px-3 py-2"
+        >
+          <div class="min-w-0">
+            <p class="truncate text-[11px] leading-tight opacity-60">Acompañantes</p>
+            <p class="font-display text-xl leading-tight">{{ totalCompanions }}</p>
+          </div>
+          <UserPlus class="size-4 shrink-0 text-secondary" />
+        </div>
+        <div
+          class="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2"
+        >
+          <div class="min-w-0">
+            <p class="truncate text-[11px] leading-tight opacity-60">Total personas</p>
+            <p class="font-display text-xl leading-tight text-primary">
+              {{ totalPersons }}
+              <span class="font-sans text-[11px] font-normal opacity-60">inv. + pax</span>
+            </p>
+          </div>
+          <Users class="size-4 shrink-0 text-primary" />
         </div>
       </section>
       <section class="overflow-hidden rounded-xl border border-base-300 bg-base-100">
