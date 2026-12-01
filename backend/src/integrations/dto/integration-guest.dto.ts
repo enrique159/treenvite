@@ -1,3 +1,4 @@
+import { GuestSeating } from '../../seating/seating.dto';
 import { Transform, TransformFnParams, Type } from 'class-transformer';
 import {
   IsEmail,
@@ -168,6 +169,8 @@ export class IntegrationUpdateGuestDto {
 }
 
 export class IntegrationGuestResponseDto {
+  @ApiProperty({ type: GuestSeating, nullable: true })
+  seating: GuestSeating | null;
   @ApiProperty({ format: 'uuid' }) id: string;
   @ApiProperty({ format: 'uuid' }) eventId: string;
   @ApiProperty({ format: 'uuid', nullable: true }) parentId: string | null;
@@ -206,8 +209,12 @@ export class IntegrationErrorDto {
   @ApiProperty({ nullable: true }) details: unknown;
 }
 
-export function toIntegrationGuest(guest: Guest): IntegrationGuestResponseDto {
+export function toIntegrationGuest(
+  guest: Guest,
+  seating: GuestSeating | null = null,
+): IntegrationGuestResponseDto {
   return {
+    seating,
     id: guest.id,
     eventId: guest.eventId,
     parentId: guest.parentId,

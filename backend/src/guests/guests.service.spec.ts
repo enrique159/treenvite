@@ -9,6 +9,7 @@ import { RelationSuggestionsService } from './relation-suggestions.service';
 
 describe('GuestsService', () => {
   const repository = {
+    manager: { transaction: jest.fn() },
     findOne: jest.fn(),
     find: jest.fn(),
     remove: jest.fn(),
@@ -26,6 +27,14 @@ describe('GuestsService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    repository.manager.transaction.mockImplementation(
+      (operation: (manager: unknown) => Promise<unknown>) =>
+        operation({
+          findOne: jest.fn().mockResolvedValue({ id: 'event-1' }),
+          getRepository: () => repository,
+          existsBy: jest.fn().mockResolvedValue(false),
+        }),
+    );
     const module = await Test.createTestingModule({
       providers: [
         GuestsService,

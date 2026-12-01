@@ -67,6 +67,11 @@ const router = createRouter({
           component: () => import('../views/events/EventTreeView.vue'),
         },
         {
+          path: ':eventId/seating',
+          name: 'event-seating',
+          component: () => import('../views/events/EventSeatingView.vue'),
+        },
+        {
           path: ':eventId/settings',
           name: 'event-settings',
           component: () => import('../views/events/EventSettingsView.vue'),

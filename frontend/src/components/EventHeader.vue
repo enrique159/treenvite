@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, Braces, Network, Settings, Table2 } from '@lucide/vue'
+import { ArrowLeft, Braces, Network, Settings, Armchair, Table2 } from '@lucide/vue'
 import type { EventItem } from '../types'
 defineProps<{ event: EventItem }>()
 </script>
@@ -20,14 +20,17 @@ defineProps<{ event: EventItem }>()
       </div>
       <div
         role="tablist"
-        class="tabs tabs-box grid w-full bg-base-200 p-1 sm:ml-auto sm:flex sm:w-auto"
-        :class="event.role === 'owner' ? 'grid-cols-4' : 'grid-cols-3'"
+        class="tabs tabs-box grid w-full max-sm:[&_.tab]:flex-col max-sm:[&_.tab]:flex-nowrap max-sm:[&_.tab]:gap-0.5 max-sm:[&_.tab]:px-0 bg-base-200 p-1 sm:ml-auto sm:flex sm:w-auto"
+        :class="event.role === 'owner' ? 'grid-cols-5' : 'grid-cols-4'"
       >
         <RouterLink :to="`/events/${event.id}/guests`" class="tab min-w-0 gap-1 text-xs" active-class="tab-active"
           ><Table2 class="size-3.5" /> Lista</RouterLink
         >
         <RouterLink :to="`/events/${event.id}/tree`" class="tab min-w-0 gap-1 text-xs" active-class="tab-active"
           ><Network class="size-3.5" /> Árbol</RouterLink
+        >
+        <RouterLink :to="`/events/${event.id}/seating`" class="tab min-w-0 gap-1 text-xs" active-class="tab-active"
+          ><Armchair class="size-3.5" /> Mesas</RouterLink
         >
         <RouterLink :to="`/events/${event.id}/settings`" class="tab min-w-0 gap-1 text-xs" active-class="tab-active"
           ><Settings class="size-3.5" /> Ajustes</RouterLink

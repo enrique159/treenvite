@@ -34,7 +34,7 @@ async function refreshSession(): Promise<boolean> {
   return refreshPromise
 }
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+async function request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
   const method = (init.method || 'GET').toUpperCase()
   const headers = new Headers(init.headers)
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
@@ -45,7 +45,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, retry 
   if (response.status === 401 && retry && canRefresh) {
     if (await refreshSession()) {
       await fetchCsrf()
-      return apiRequest<T>(path, init, false)
+      return request(path, init, false)
     }
   }
   if (!response.ok) {
@@ -56,6 +56,15 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}, retry 
     }))) as ApiErrorBody
     throw new ApiError(response.status, body)
   }
+  return response
+}
+
+export async function apiBlob(path: string): Promise<Blob> {
+  return (await request(path)).blob()
+}
+
+export async function apiRequest<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+  const response = await request(path, init, retry)
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }

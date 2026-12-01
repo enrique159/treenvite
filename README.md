@@ -65,3 +65,9 @@ yarn test
 - `viewer`: consulta y exporta.
 
 El acceso por código requiere una cuenta y genera un permiso temporal; una invitación por correo crea acceso permanente al aceptarse.
+
+## Mesas y asientos
+
+La pestaña **Mesas** permite crear espacios en metros, gestionar mobiliario, cargar un fondo privado PNG/JPEG/WebP de hasta 3 MiB y descargar uno o todos los planos en PDF con un listado opcional. El titular puede tener una silla numerada. Sus acompañantes reservan plazas en la misma mesa. Los lectores también pueden exportar.
+
+Las integraciones pueden consultar `GET /api/v1/integrations/tables` y su detalle por ID. Los invitados incluyen el campo de sólo lectura `seating`. Los fondos se respaldan junto con MySQL. Antes de arrancar una versión con entidades nuevas, respalda la base de desarrollo porque TypeORM sincroniza el esquema automáticamente.

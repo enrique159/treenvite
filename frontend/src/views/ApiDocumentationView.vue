@@ -23,6 +23,7 @@ function navigateMobile(href: string): void {
 }
 
 const navigation = [
+  { title: 'Distribución del evento', items: [{ href: '#mesas', label: 'Mesas y asientos', method: 'GET' }] },
   {
     title: 'Primeros pasos',
     items: [
@@ -55,6 +56,11 @@ const guestFields = [
   ['invitedBySide', 'groom | bride | null', 'Lado de la invitación cuando aplica.'],
   ['rsvp', 'pending | confirmed | declined', 'Estado de confirmación.'],
   ['companions', 'number', 'Número de acompañantes, entre 0 y 20.'],
+  [
+    'seating',
+    'object | null',
+    'Espacio, mesa y silla opcional del titular. Sin asignación devuelve null. Sólo lectura.',
+  ],
   ['dietary', 'string | null', 'Restricciones o preferencias alimentarias.'],
   ['notes', 'string | null', 'Notas operativas.'],
   ['version', 'number', 'Versión requerida para actualizar sin sobrescribir cambios.'],
@@ -95,6 +101,7 @@ const guestExample = JSON.stringify(
     invitedBySide: 'bride',
     rsvp: 'confirmed',
     companions: 1,
+    seating: null,
     dietary: 'Vegetariana',
     notes: null,
     version: 3,
@@ -255,11 +262,11 @@ const errorExample = `{
                 <dl class="mt-4 grid gap-4 text-sm sm:grid-cols-2">
                   <div>
                     <dt><code class="font-bold text-primary">read</code></dt>
-                    <dd class="mt-1 leading-6 opacity-65">Listar y consultar invitados.</dd>
+                    <dd class="mt-1 leading-6 opacity-65">Consultar invitados, mesas y plazas.</dd>
                   </div>
                   <div>
                     <dt><code class="font-bold text-primary">read_write</code></dt>
-                    <dd class="mt-1 leading-6 opacity-65">Incluye lectura y actualización.</dd>
+                    <dd class="mt-1 leading-6 opacity-65">Consultar la distribución y actualizar invitados.</dd>
                   </div>
                 </dl>
               </div>
@@ -469,6 +476,63 @@ const errorExample = `{
           </div>
         </section>
 
+        <section id="mesas" class="scroll-mt-36 border-t border-base-300 px-5 py-12 sm:px-10 xl:px-14">
+          <h2 class="font-display text-3xl text-secondary">Mesas y asientos</h2>
+          <p class="my-4">
+            Los tokens <code>read</code> y <code>read_write</code> pueden consultar la distribución de su evento.
+          </p>
+          <h3 class="mt-6 font-semibold">Listar mesas</h3>
+          <code>GET /integrations/tables</code>
+          <p class="my-3">
+            Acepta <code>page</code>, <code>limit</code> (1 a 200, por defecto 50) y el filtro opcional
+            <code>spaceId</code>. Devuelve <code>items</code>, <code>page</code>, <code>limit</code>,
+            <code>total</code> y <code>totalPages</code>.
+          </p>
+          <h3 class="mt-6 font-semibold">Consultar una mesa</h3>
+          <code>GET /integrations/tables/:tableId</code>
+          <p class="my-3">
+            El detalle añade los titulares asignados. En este ejemplo una titular y dos acompañantes llenan la mesa.
+            Cada acompañante ocupa una plaza aunque la silla del titular sea <code>null</code>.
+          </p>
+          <ApiCodeBlock
+            label="Mesa llena · respuesta 200"
+            :code="
+              JSON.stringify(
+                {
+                  id: 'bc861393-0a06-4764-bac2-cf545b3475ab',
+                  name: 'Mesa 3',
+                  spaceId: '69c43bc5-4a8a-42a2-858c-05ce21e613ca',
+                  spaceName: 'Terraza',
+                  shape: 'round',
+                  capacity: 3,
+                  occupied: 3,
+                  available: 0,
+                  overflow: 0,
+                  assignments: [
+                    {
+                      guestId: '8bdf3135-f41c-4c33-9a70-63f2340e6d85',
+                      name: 'Ana Pérez',
+                      seat: null,
+                      companions: 2,
+                      places: 3,
+                    },
+                  ],
+                },
+                null,
+                2,
+              )
+            "
+          />
+          <p class="my-4">
+            Tanto el listado como el detalle del invitado devuelven <code>seating</code> con <code>spaceId</code>,
+            <code>spaceName</code>, <code>tableId</code>, <code>tableName</code> y <code>seat</code>. Un titular sin
+            mesa devuelve <code>"seating": null</code>.
+          </p>
+          <p>
+            Al aumentar acompañantes se conserva la mesa. El exceso aparece en <code>overflow</code> y las plazas
+            disponibles quedan en cero. Cambiar el RSVP a <code>declined</code> libera la reserva del grupo.
+          </p>
+        </section>
         <footer class="border-t border-base-300 bg-base-200 px-5 py-8 sm:px-10 xl:px-14">
           <div class="flex flex-col items-center justify-between gap-5 sm:flex-row">
             <LegalLinks /><a href="#introduccion" class="link link-hover text-xs">Volver arriba</a>

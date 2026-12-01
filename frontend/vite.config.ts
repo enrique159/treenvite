@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
+  optimizeDeps: { include: ['jspdf'] },
   server: {
     proxy: {
       '/api': 'http://localhost:3333',

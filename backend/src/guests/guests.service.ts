@@ -1,3 +1,8 @@
+import { SeatingAssignment } from '../seating/seating.entities';
+import {
+  advanceSeatingVersion,
+  lockSeatingEvent,
+} from '../seating/seating-revision';
 import {
   HttpStatus,
   Injectable,
@@ -140,8 +145,12 @@ export class GuestsService implements OnApplicationBootstrap {
     };
   }
 
-  async getForEvent(eventId: string, guestId: string): Promise<Guest> {
-    const guest = await this.guests.findOne({
+  async getForEvent(
+    eventId: string,
+    guestId: string,
+    repository = this.guests,
+  ): Promise<Guest> {
+    const guest = await repository.findOne({
       where: { id: guestId, eventId, organizerOrder: IsNull() },
     });
     if (!guest)
@@ -341,24 +350,42 @@ export class GuestsService implements OnApplicationBootstrap {
     if (dto.rsvp !== undefined) guest.rsvp = dto.rsvp;
     if (dto.dietary !== undefined) guest.dietary = dto.dietary?.trim() ?? null;
     if (dto.notes !== undefined) guest.notes = dto.notes?.trim() ?? null;
-    const result = await this.guests.update(
-      { id: guest.id, eventId, version: guest.version },
-      {
-        parentId: guest.parentId,
-        name: guest.name,
-        email: guest.email,
-        phone: guest.phone,
-        groupName: guest.groupName,
-        relationLabel: guest.relationLabel,
-        invitedBySide: guest.invitedBySide,
-        rsvp: guest.rsvp,
-        companions,
-        companionNames,
-        dietary: guest.dietary,
-        notes: guest.notes,
-        ...(dto.avatar && { avatar: normalizeAvatar(dto.avatar) }),
-      },
-    );
+    const persist = (repository: Repository<Guest>) =>
+      repository.update(
+        { id: guest.id, eventId, version: guest.version },
+        {
+          parentId: guest.parentId,
+          name: guest.name,
+          email: guest.email,
+          phone: guest.phone,
+          groupName: guest.groupName,
+          relationLabel: guest.relationLabel,
+          invitedBySide: guest.invitedBySide,
+          rsvp: guest.rsvp,
+          companions,
+          companionNames,
+          dietary: guest.dietary,
+          notes: guest.notes,
+          ...(dto.avatar && { avatar: normalizeAvatar(dto.avatar) }),
+        },
+      );
+    const affectsSeating =
+      dto.rsvp !== undefined || dto.companions !== undefined;
+    const result = affectsSeating
+      ? await this.guests.manager.transaction(async (manager) => {
+          await lockSeatingEvent(manager, eventId);
+          const result = await persist(manager.getRepository(Guest));
+          if (
+            result.affected &&
+            (await manager.existsBy(SeatingAssignment, { guestId }))
+          ) {
+            if (guest.rsvp === RsvpStatus.DECLINED)
+              await manager.delete(SeatingAssignment, { guestId });
+            await advanceSeatingVersion(manager, eventId);
+          }
+          return result;
+        })
+      : await persist(this.guests);
     if (result.affected !== 1) {
       throw new ApiException(
         HttpStatus.CONFLICT,
@@ -371,20 +398,26 @@ export class GuestsService implements OnApplicationBootstrap {
 
   async remove(userId: string, eventId: string, guestId: string) {
     await this.access.requireRole(eventId, userId, EventRole.EDITOR);
-    const guest = await this.getForEvent(eventId, guestId);
-    const children = await this.guests.find({
-      where: { eventId, parentId: guestId },
-      select: { id: true, name: true },
+    await this.guests.manager.transaction(async (manager) => {
+      await lockSeatingEvent(manager, eventId);
+      const repository = manager.getRepository(Guest);
+      const guest = await this.getForEvent(eventId, guestId, repository);
+      const children = await repository.find({
+        where: { eventId, parentId: guestId },
+        select: { id: true, name: true },
+      });
+      if (children.length) {
+        throw new ApiException(
+          HttpStatus.CONFLICT,
+          'GUEST_HAS_CHILDREN',
+          'Reasigna las relaciones antes de eliminar este invitado',
+          { children },
+        );
+      }
+      if (await manager.existsBy(SeatingAssignment, { guestId }))
+        await advanceSeatingVersion(manager, eventId);
+      await repository.remove(guest);
     });
-    if (children.length) {
-      throw new ApiException(
-        HttpStatus.CONFLICT,
-        'GUEST_HAS_CHILDREN',
-        'Reasigna las relaciones antes de eliminar este invitado',
-        { children },
-      );
-    }
-    await this.guests.remove(guest);
     return { message: 'Invitado eliminado' };
   }
 

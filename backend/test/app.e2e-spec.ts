@@ -1,4 +1,6 @@
 import './load-test-env';
+import { SeatingService } from '../src/seating/seating.service';
+import { ObjectDto } from '../src/seating/seating.dto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
@@ -436,6 +438,208 @@ describeWithDatabase('Treenvite API (e2e)', () => {
     }
   });
 
+  it('keeps one reservation per group across spaces, token reads, and concurrent edits', async () => {
+    const users = app.get<Repository<User>>(getRepositoryToken(User));
+    const events = app.get(EventsService),
+      guests = app.get(GuestsService),
+      seating = app.get(SeatingService);
+    const owner = await users.save({
+      name: 'Prueba de mesas',
+      email: `seating-${Date.now()}@example.com`,
+    });
+    const event = await events.create(owner.id, {
+      name: 'Cena',
+      type: 'Cena',
+      startsAt: '2027-04-12T18:00:00Z',
+      location: 'Salón',
+      organizadores: ['Equipo'],
+    });
+    const other = await events.create(owner.id, {
+      name: 'Otro',
+      type: 'Cena',
+      startsAt: '2027-04-12T18:00:00Z',
+      location: 'Salón',
+      organizadores: ['Equipo'],
+    });
+    const eventRows = app.get<Repository<Event>>(getRepositoryToken(Event));
+    try {
+      const tokens = app.get(ApiTokensService);
+      const auth = await tokens.create(owner.id, event.id, {
+        name: 'Mesas',
+        permission: ApiTokenPermission.READ,
+      });
+      const get = (path: string) =>
+        request(app.getHttpServer())
+          .get('/api/v1/integrations/' + path)
+          .set('Authorization', 'Bearer ' + auth.token);
+      const who = owner.id,
+        id = event.id;
+      const empty = await seating.workspace(who, id);
+      expect(empty.spaces).toHaveLength(0);
+      const config = {
+        name: 'Salón',
+        width: 10,
+        height: 12,
+        background: { x: 0, y: 0, scale: 1, locked: true, opacity: 55 },
+      };
+      const room = await seating.saveSpace(who, id, null, {
+        ...config,
+        version: 0,
+      });
+      const terrace = await seating.saveSpace(who, id, null, {
+        ...config,
+        name: 'Terraza',
+        version: 1,
+      });
+      const spec: ObjectDto = {
+        kind: 'table',
+        shape: 'round',
+        name: 'Mesa 1',
+        x: 4,
+        y: 4,
+        width: 2,
+        height: 2,
+        rotation: 30,
+        capacity: 3,
+        version: 2,
+      };
+      const first = (await seating.saveObject(who, id, room.id!, null, spec))
+        .id!;
+      const second = (
+        await seating.saveObject(who, id, terrace.id!, null, {
+          ...spec,
+          version: 3,
+        })
+      ).id!;
+      const ana = await guests.create(who, id, { name: 'Ana', companions: 2 });
+      const leo = await guests.create(who, id, { name: 'Leo', companions: 2 });
+      const simultaneous = await Promise.allSettled(
+        [ana, leo].map((g) =>
+          seating.assign(who, id, g.id, {
+            tableId: first,
+            seat: 2,
+            version: 4,
+          }),
+        ),
+      );
+      expect(simultaneous.filter((r) => r.status === 'fulfilled')).toHaveLength(
+        1,
+      );
+      const winner = simultaneous[0].status === 'fulfilled' ? ana : leo,
+        loser = winner === ana ? leo : ana;
+      await expect(
+        seating.assign(who, id, loser.id, {
+          tableId: first,
+          seat: null,
+          version: 5,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      await get('tables?spaceId=' + room.id)
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({
+            total: 1,
+            items: [{ id: first, occupied: 3, available: 0 }],
+          }),
+        );
+      await get('guests/' + winner.id)
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body.seating).toMatchObject({
+            tableId: first,
+            spaceId: room.id,
+            seat: 2,
+          }),
+        );
+      await expect(seating.table(other.id, first)).rejects.toMatchObject({
+        status: 404,
+      });
+      await expect(seating.workspace(loser.id, id)).rejects.toMatchObject({
+        status: 403,
+      });
+      await seating.assign(who, id, winner.id, {
+        tableId: second,
+        seat: null,
+        version: 5,
+      });
+      expect(await seating.table(id, first)).toMatchObject({ occupied: 0 });
+      const writable = await tokens.create(who, id, {
+        name: 'Confirmaciones',
+        permission: ApiTokenPermission.READ_WRITE,
+      });
+      const patchWinner = (changes: object) =>
+        request(app.getHttpServer())
+          .patch('/api/v1/integrations/guests/' + winner.id)
+          .set('Authorization', 'Bearer ' + writable.token)
+          .send(changes);
+      await patchWinner({ companions: 3, version: winner.version }).expect(200);
+      await get('tables/' + second)
+        .expect(200)
+        .expect(({ body }) =>
+          expect(body).toMatchObject({
+            occupied: 4,
+            overflow: 1,
+            assignments: [{ guestId: winner.id, places: 4, seat: null }],
+          }),
+        );
+      await expect(
+        seating.saveObject(who, id, terrace.id!, second, {
+          ...spec,
+          capacity: 2,
+          version: 7,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      await patchWinner({
+        rsvp: RsvpStatus.DECLINED,
+        version: winner.version + 1,
+      })
+        .expect(200)
+        .expect(({ body }) => expect(body.seating).toBeNull());
+      expect(await seating.table(id, second)).toMatchObject({
+        occupied: 0,
+        assignments: [],
+      });
+      await seating.assign(who, id, loser.id, {
+        tableId: first,
+        seat: 1,
+        version: 8,
+      });
+      await seating.deleteSpace(who, id, room.id!, 9);
+      await get('guests/' + loser.id)
+        .expect(200)
+        .expect(({ body }) => expect(body.seating).toBeNull());
+      await guests.update(who, id, loser.id, { companions: 0 });
+      await seating.assign(who, id, loser.id, {
+        tableId: second,
+        seat: 3,
+        version: 10,
+      });
+      const third = await guests.create(who, id, { name: 'Otro titular' });
+      await expect(
+        seating.assign(who, id, third.id, {
+          tableId: second,
+          seat: 3,
+          version: 11,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        seating.saveObject(who, id, terrace.id!, second, {
+          ...spec,
+          capacity: 2,
+          version: 11,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      await guests.remove(who, id, loser.id);
+      expect(await seating.workspace(who, id)).toMatchObject({
+        assignments: [],
+        version: 12,
+      });
+    } finally {
+      await eventRows.delete([event.id, other.id]);
+      await users.delete(owner.id);
+    }
+  });
+
   it('registers an account', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/auth/register')
@@ -462,6 +666,8 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       expect.arrayContaining([
         '/api/v1/integrations/guests',
         '/api/v1/integrations/guests/{guestId}',
+        '/api/v1/integrations/tables',
+        '/api/v1/integrations/tables/{tableId}',
       ]),
     );
     expect(paths.some((path) => path.includes('/auth/'))).toBe(false);

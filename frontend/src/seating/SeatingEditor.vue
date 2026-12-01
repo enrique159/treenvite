@@ -1,0 +1,698 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import {
+  Armchair,
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Download,
+  Gift,
+  Grid2X2,
+  Heart,
+  Layers,
+  Maximize,
+  Minus,
+  Music2,
+  Plus,
+  Scan,
+  Settings2,
+  Type,
+  Wine,
+  X,
+} from '@lucide/vue'
+import { apiRequest, apiBlob, ApiError } from '../services/api'
+import type { EventItem } from '../types'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import PlanCanvas from './PlanCanvas.vue'
+import ObjectForm from './ObjectForm.vue'
+import SpaceForm from './SpaceForm.vue'
+import TableAssignments from './TableAssignments.vue'
+import {
+  groupsByTable,
+  catalog,
+  newObject,
+  objectInput,
+  tableKind,
+  type Kind,
+  type ObjectInput,
+  type SpaceInput,
+  type Space,
+  type Workspace,
+} from './model'
+
+const p = defineProps<{ event: EventItem }>()
+const root = '/events/' + p.event.id + '/seating'
+const groups = computed(() => (data.value ? groupsByTable(data.value) : undefined))
+const overflow = computed(() =>
+  Object.fromEntries(
+    (data.value?.objects ?? [])
+      .filter((o) => tableKind(o.kind))
+      .map((o) => [o.id, Math.max(0, (groups.value?.get(o.id) ?? []).reduce((n, g) => n + g.places, 0) - o.capacity)]),
+  ),
+)
+const editable = computed(() => p.event.role === 'owner' || p.event.role === 'editor')
+const data = shallowRef<Workspace>(),
+  spaceId = ref(''),
+  itemId = ref('')
+const space = computed(() => data.value?.spaces.find((s) => s.id === spaceId.value))
+const previewBackground = ref<SpaceInput['background']>()
+const visibleSpace = computed(() =>
+  space.value && panel.value === 'space' && previewBackground.value
+    ? { ...space.value, background: previewBackground.value }
+    : space.value,
+)
+const objects = computed(() => data.value?.objects.filter((o) => o.spaceId === spaceId.value) ?? [])
+const item = computed(() => objects.value.find((o) => o.id === itemId.value))
+type Panel = 'none' | 'spaces' | 'space' | 'new' | 'catalog' | 'elements' | 'selected' | 'assign' | 'object' | 'pdf'
+const panel = ref<Panel>('none')
+const canvas = ref<InstanceType<typeof PlanCanvas>>()
+const inspector = ref<HTMLElement>()
+const panelHeading = ref<HTMLElement>()
+const spaceButton = ref<HTMLButtonElement>()
+let opener: HTMLElement | null = null
+const grid = ref(true),
+  scope = ref<'all' | 'current'>('current'),
+  listing = ref(false)
+const status = ref(''),
+  error = ref(''),
+  busy = ref(false),
+  deletion = ref<'item' | 'space'>()
+const image = ref(''),
+  imageError = ref(''),
+  imageAttempt = ref(0)
+const cache = new Map<string, string>()
+interface Change {
+  method: string
+  path: string
+  body?: object
+  file?: File
+  summary: string
+  select?: 'space' | 'item'
+  after?: () => void
+}
+const pending = shallowRef<Change>()
+const savingDisabled = computed(() => busy.value || !!pending.value)
+const affected = computed(() => {
+  const tableIds = new Set(deletion.value === 'space' ? objects.value.map((o) => o.id) : [itemId.value])
+  const ids = new Set(data.value?.assignments.filter((a) => tableIds.has(a.tableId)).map((a) => a.guestId))
+  return data.value?.guests.filter((g) => ids.has(g.id)).map((g) => g.name) ?? []
+})
+function switchSpace(id: string) {
+  selectSpace(id)
+  spaceButton.value?.focus()
+}
+function selectSpace(id: string) {
+  spaceId.value = id
+  itemId.value = ''
+  panel.value = 'none'
+}
+const catalogIcons = { table: Armchair, couple: Heart, zone: Scan, dance: Music2, bar: Wine, gifts: Gift, label: Type }
+const panelTitle = computed(() => {
+  if (panel.value === 'selected' || panel.value === 'assign' || panel.value === 'object') return item.value?.name
+  const titles = {
+    none: '',
+    spaces: 'Espacios',
+    space: 'Editar espacio',
+    new: 'Nuevo espacio',
+    catalog: 'Añadir al plano',
+    elements: 'Elementos del espacio',
+    pdf: 'Exportar PDF',
+  }
+  return titles[panel.value]
+})
+function closePanel(restoreFocus = false) {
+  panel.value = 'none'
+  itemId.value = ''
+  if (restoreFocus) void nextTick(() => (opener?.isConnected ? opener : spaceButton.value)?.focus())
+}
+function openPanel(next: Panel, trigger?: Event) {
+  if (trigger?.currentTarget instanceof HTMLElement && !trigger.currentTarget.closest('#seating-panel'))
+    opener = trigger.currentTarget
+  if (panel.value === next) {
+    closePanel(true)
+    return
+  }
+  if (next !== 'object' && next !== 'assign') itemId.value = ''
+  panel.value = next
+  void nextTick(() => panelHeading.value?.focus({ preventScroll: true }))
+}
+function pick(id: string, fromList = false) {
+  if (itemId.value === id && ['selected', 'assign', 'object'].includes(panel.value)) return
+  if (!fromList) opener = null
+  itemId.value = id
+  panel.value = 'selected'
+  if (fromList) void nextTick(() => panelHeading.value?.focus({ preventScroll: true }))
+}
+watch(
+  [panel, itemId],
+  () => {
+    if (itemId.value && inspector.value && ['assign', 'object'].includes(panel.value))
+      canvas.value?.revealItem(itemId.value, inspector.value.getBoundingClientRect())
+  },
+  { flush: 'post' },
+)
+function handleEscape(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  if (deletion.value) {
+    deletion.value = undefined
+    return
+  }
+  if (panel.value !== 'none') {
+    event.preventDefault()
+    closePanel(true)
+  }
+}
+onMounted(() => window.addEventListener('keydown', handleEscape))
+onBeforeUnmount(() => window.removeEventListener('keydown', handleEscape))
+async function refresh() {
+  const saved = await apiRequest<Workspace>(root)
+  data.value = saved
+  if (!saved.spaces.some((s) => s.id === spaceId.value)) selectSpace(saved.spaces[0]?.id ?? '')
+  else if (itemId.value && !saved.objects.some((o) => o.id === itemId.value)) closePanel()
+}
+function message(e: unknown) {
+  return e instanceof Error ? e.message : 'No pudimos completar la solicitud.'
+}
+async function load() {
+  error.value = ''
+  try {
+    await refresh()
+  } catch (e) {
+    error.value = message(e)
+  }
+}
+onMounted(load)
+async function background(s: Space) {
+  if (!s.imageKey) return undefined
+  const known = cache.get(s.imageKey)
+  if (known) return known
+  const blob = await apiBlob(root + '/spaces/' + s.id + '/background')
+  const encoded = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onerror = () => reject(new Error('No se pudo cargar el fondo'))
+    r.onload = () => resolve(String(r.result))
+    r.readAsDataURL(blob)
+  })
+  cache.set(s.imageKey, encoded)
+  return encoded
+}
+watch([() => space.value?.id, () => space.value?.imageKey, imageAttempt], async (_, __, cleanup) => {
+  let active = true
+  cleanup(() => (active = false))
+  image.value = ''
+  imageError.value = ''
+  try {
+    const value = space.value ? await background(space.value) : ''
+    if (active) image.value = value ?? ''
+  } catch (e) {
+    if (active) imageError.value = message(e)
+  }
+})
+async function change(action: Change) {
+  if (busy.value || !data.value || !editable.value) return
+  busy.value = true
+  error.value = ''
+  status.value = 'Guardando…'
+  let committed = false
+  try {
+    const version = data.value.version
+    let body: FormData | string
+    if (action.file) {
+      body = new FormData()
+      body.append('version', String(version))
+      body.append('image', action.file)
+    } else body = JSON.stringify({ ...action.body, version })
+    const result = await apiRequest<{ id?: string; version: number }>(root + action.path, {
+      method: action.method,
+      body,
+    })
+    committed = true
+    pending.value = undefined
+    await refresh()
+    if (result.id && action.select === 'space') selectSpace(result.id)
+    if (result.id && action.select === 'item') pick(result.id)
+    action.after?.()
+    status.value = 'Guardado'
+  } catch (e) {
+    status.value = ''
+    error.value = message(e)
+    if (committed) {
+      error.value = 'Cambio guardado. Actualiza el plano para ver el resultado.'
+    } else if (e instanceof ApiError && e.body.code === 'SEATING_VERSION_CONFLICT') {
+      try {
+        await refresh()
+        if (panel.value === 'space') closePanel()
+        if (action.method !== 'DELETE') pending.value = action
+        else {
+          pending.value = undefined
+          error.value += ' Revisa los grupos y confirma la eliminación otra vez.'
+        }
+      } catch (fetchError) {
+        error.value = message(fetchError)
+        pending.value = action
+      }
+    } else if (!(e instanceof ApiError) || e.status >= 500) {
+      pending.value = action
+    }
+  } finally {
+    busy.value = false
+  }
+}
+function discardPending() {
+  pending.value = undefined
+  error.value = ''
+}
+function saveSpace(input: SpaceInput) {
+  const creating = panel.value === 'new'
+  void change({
+    method: creating ? 'POST' : 'PUT',
+    path: '/spaces' + (creating ? '' : '/' + spaceId.value),
+    body: { ...input, background: { ...input.background } },
+    summary: 'Guardar espacio ' + input.name,
+    select: 'space',
+  })
+}
+function saveObject(input: ObjectInput) {
+  if (!item.value) return
+  void change({
+    method: 'PUT',
+    path: '/spaces/' + spaceId.value + '/objects/' + item.value.id,
+    body: { ...input },
+    summary:
+      'Guardar ' +
+      input.name +
+      ' en (' +
+      input.x +
+      ', ' +
+      input.y +
+      ') m, ' +
+      input.width +
+      ' × ' +
+      input.height +
+      ' m, ' +
+      input.rotation +
+      '°, ' +
+      input.capacity +
+      ' plazas',
+  })
+}
+function add(kind: Kind) {
+  if (!space.value) return
+  const input = newObject(kind, space.value, objects.value.filter((o) => o.kind === kind).length)
+  void change({
+    method: 'POST',
+    path: '/spaces/' + spaceId.value + '/objects',
+    body: input,
+    summary: 'Añadir ' + input.name,
+    select: 'item',
+  })
+}
+function upload(file: File) {
+  if (file.size > 3 * 1024 * 1024) {
+    error.value = 'La imagen supera el máximo de 3 MB.'
+    return
+  }
+  void change({
+    method: 'POST',
+    path: '/spaces/' + spaceId.value + '/background',
+    file,
+    summary: 'Cambiar el fondo a ' + file.name,
+  })
+}
+function remove() {
+  const isSpace = deletion.value === 'space'
+  deletion.value = undefined
+  void change({
+    method: 'DELETE',
+    path: isSpace ? '/spaces/' + spaceId.value : '/objects/' + itemId.value,
+    summary: 'Eliminar ' + (isSpace ? space.value?.name : item.value?.name),
+    after: () => {
+      itemId.value = ''
+      panel.value = 'none'
+    },
+  })
+}
+function assign(id: string, table: string | null, seat: number | null) {
+  void change({
+    method: 'PUT',
+    path: '/assignments/' + id,
+    body: { tableId: table, seat },
+    summary:
+      (table ? 'Asignar a ' + item.value?.name + (seat ? ', silla ' + seat : '') : 'Liberar mesa') +
+      ' · ' +
+      data.value?.guests.find((g) => g.id === id)?.name,
+  })
+}
+async function download() {
+  if (!data.value || busy.value) return
+  busy.value = true
+  status.value = 'Generando PDF…'
+  error.value = ''
+  try {
+    await refresh()
+    const spaces = scope.value === 'all' ? data.value.spaces : data.value.spaces.filter((s) => s.id === spaceId.value)
+    if (!spaces.length) throw new Error('Crea un espacio para exportar el plano.')
+    const { exportPlan } = await import('./pdf')
+    await exportPlan(p.event.name, data.value, spaces, listing.value, background)
+    closePanel(true)
+    status.value = 'PDF descargado'
+  } catch (e) {
+    error.value = message(e)
+    status.value = ''
+  } finally {
+    busy.value = false
+  }
+}
+
+watch(status, (value, _, cleanup) => {
+  if (value === 'Guardado' || value === 'PDF descargado') {
+    const timer = window.setTimeout(() => (status.value = ''), 2500)
+    cleanup(() => window.clearTimeout(timer))
+  }
+})
+</script>
+<template>
+  <section class="relative isolate h-full w-full overflow-hidden bg-base-200" aria-label="Plano de mesas">
+    <PlanCanvas
+      v-if="visibleSpace && data"
+      ref="canvas"
+      :space="visibleSpace"
+      :objects="objects"
+      :assignments="data.assignments"
+      :overflow="overflow"
+      :image="image"
+      :selected="itemId"
+      :editable="editable && !savingDisabled"
+      :grid="grid"
+      @pick="pick"
+      @clear="closePanel()"
+      @change="
+        (o) => {
+          pick(o.id)
+          saveObject(objectInput(o))
+        }
+      "
+    />
+
+    <header
+      class="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between gap-2 sm:inset-x-5 sm:top-5"
+    >
+      <div
+        class="pointer-events-auto flex min-w-0 items-center gap-1 rounded-2xl border border-base-300 bg-base-100 p-1.5 shadow-md sm:gap-2"
+      >
+        <RouterLink
+          :to="'/events/' + event.id + '/guests'"
+          class="btn btn-ghost btn-square btn-sm"
+          aria-label="Volver al evento"
+          title="Volver al evento"
+          ><ArrowLeft class="size-4"
+        /></RouterLink>
+        <div class="h-7 w-px shrink-0 bg-base-300"></div>
+        <button
+          ref="spaceButton"
+          type="button"
+          class="flex min-w-0 items-center gap-2 rounded-lg px-2 py-0.5 text-left hover:bg-base-200"
+          :aria-expanded="panel === 'spaces'"
+          aria-controls="seating-panel"
+          :disabled="!data || !space || savingDisabled"
+          title="Cambiar o editar espacio"
+          @click="openPanel('spaces', $event)"
+        >
+          <span class="grid min-w-0"
+            ><span class="truncate text-[11px] leading-4 text-base-content/70">{{ event.name }}</span
+            ><strong class="max-w-48 truncate text-sm sm:max-w-72">{{ space?.name ?? 'Plano de mesas' }}</strong></span
+          >
+          <ChevronDown v-if="space" class="size-4 shrink-0" />
+        </button>
+      </div>
+      <button
+        v-if="space"
+        class="btn pointer-events-auto shrink-0 rounded-xl border-base-300 bg-base-100 shadow-md"
+        :disabled="savingDisabled"
+        :aria-expanded="panel === 'pdf'"
+        aria-controls="seating-panel"
+        aria-label="Exportar PDF"
+        title="Exportar PDF"
+        @click="openPanel('pdf', $event)"
+      >
+        <Download class="size-4" /> <span class="hidden sm:inline">Exportar PDF</span>
+      </button>
+    </header>
+
+    <div v-if="!data && !error" class="grid h-full place-items-center" role="status">Cargando plano…</div>
+    <div v-if="data && !space && panel !== 'new'" class="grid h-full place-items-center p-4 text-center">
+      <div>
+        <Layers class="mx-auto mb-3 size-8 text-secondary" />
+        <h2 class="font-display text-2xl">Este evento aún no tiene espacios</h2>
+        <button v-if="editable" class="btn btn-primary mt-4" @click="openPanel('new', $event)">
+          Crear primer espacio
+        </button>
+      </div>
+    </div>
+
+    <nav
+      v-if="space"
+      aria-label="Herramientas del plano"
+      class="absolute bottom-[max(.75rem,env(safe-area-inset-bottom))] left-1/2 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-0.5 rounded-2xl border border-base-300 bg-base-100 p-1.5 shadow-lg sm:bottom-5 sm:gap-1"
+    >
+      <button
+        v-if="editable"
+        class="btn btn-primary btn-sm rounded-xl px-2.5 sm:px-4"
+        title="Añadir al plano"
+        aria-label="Añadir al plano"
+        aria-controls="seating-panel"
+        :aria-expanded="panel === 'catalog'"
+        :disabled="savingDisabled"
+        @click="openPanel('catalog', $event)"
+      >
+        <Plus class="size-4" />Añadir
+      </button>
+      <button
+        class="btn btn-ghost btn-square btn-sm"
+        title="Elementos del espacio"
+        aria-label="Elementos del espacio"
+        aria-controls="seating-panel"
+        :aria-expanded="panel === 'elements'"
+        @click="openPanel('elements', $event)"
+      >
+        <Layers class="size-4" />
+      </button>
+      <button
+        class="btn btn-ghost btn-square btn-sm"
+        :class="{ 'bg-secondary/10 text-secondary': grid }"
+        :aria-pressed="grid"
+        title="Cuadrícula y ajuste"
+        aria-label="Cuadrícula y ajuste"
+        @click="grid = !grid"
+      >
+        <Grid2X2 class="size-4" />
+      </button>
+      <span class="mx-0.5 h-5 w-px shrink-0 bg-base-300"></span>
+      <button class="btn btn-ghost btn-square btn-sm" title="Alejar" aria-label="Alejar" @click="canvas?.zoomOut()">
+        <Minus class="size-4" />
+      </button>
+      <button
+        class="btn btn-ghost btn-square btn-sm"
+        title="Ajustar plano al espacio"
+        aria-label="Ajustar plano al espacio"
+        @click="canvas?.fit()"
+      >
+        <Maximize class="size-4" />
+      </button>
+      <button class="btn btn-ghost btn-square btn-sm" title="Acercar" aria-label="Acercar" @click="canvas?.zoomIn()">
+        <Plus class="size-4" />
+      </button>
+    </nav>
+
+    <aside
+      v-if="panel !== 'none' && data"
+      ref="inspector"
+      id="seating-panel"
+      aria-labelledby="seating-panel-title"
+      class="absolute inset-x-2 bottom-[calc(max(.75rem,env(safe-area-inset-bottom))+3.5rem)] z-20 flex max-h-[min(52dvh,32rem)] flex-col overflow-hidden rounded-2xl border border-base-300 bg-base-100 shadow-xl sm:inset-x-auto sm:bottom-auto sm:w-80 sm:max-h-[calc(100%-9rem)]"
+      :class="{
+        'sm:top-20 sm:left-5': panel === 'spaces' || panel === 'space' || panel === 'new',
+        'sm:bottom-20 sm:left-1/2 sm:-translate-x-1/2': panel === 'catalog' || panel === 'elements',
+        'sm:top-20 sm:right-5': ['pdf', 'selected', 'assign', 'object'].includes(panel),
+      }"
+    >
+      <header class="flex shrink-0 items-center justify-between gap-3 border-b border-base-300 px-4 py-2.5">
+        <h2
+          id="seating-panel-title"
+          ref="panelHeading"
+          tabindex="-1"
+          class="min-w-0 truncate font-display text-xl text-secondary focus:outline-none"
+        >
+          {{ panelTitle }}
+        </h2>
+        <button
+          type="button"
+          class="btn btn-ghost btn-square btn-sm shrink-0"
+          aria-label="Cerrar panel"
+          @click="closePanel(true)"
+        >
+          <X class="size-4" />
+        </button>
+      </header>
+      <div class="min-h-0 overflow-y-auto overscroll-contain p-4">
+        <template v-if="panel === 'spaces'">
+          <ul class="grid gap-1">
+            <li v-for="s in data.spaces" :key="s.id">
+              <button
+                class="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:bg-base-200"
+                :class="{ 'bg-secondary/10': s.id === spaceId }"
+                :aria-current="s.id === spaceId"
+                @click="switchSpace(s.id)"
+              >
+                <span class="min-w-0"
+                  ><strong class="block truncate text-sm">{{ s.name }}</strong
+                  ><span class="text-xs text-base-content/70">{{ s.width }} × {{ s.height }} m</span></span
+                ><Check v-if="s.id === spaceId" class="size-4 shrink-0" />
+              </button>
+            </li>
+          </ul>
+          <div v-if="editable" class="mt-3 grid gap-2 border-t border-base-300 pt-3">
+            <button class="btn btn-sm btn-outline" :disabled="savingDisabled" @click="openPanel('space', $event)">
+              <Settings2 class="size-4" />Editar espacio</button
+            ><button class="btn btn-sm btn-ghost" :disabled="savingDisabled" @click="openPanel('new', $event)">
+              <Plus class="size-4" />Nuevo espacio
+            </button>
+          </div>
+        </template>
+        <SpaceForm
+          v-else-if="editable && (panel === 'new' || panel === 'space')"
+          :key="panel + spaceId"
+          :space="panel === 'space' ? space : undefined"
+          :busy="savingDisabled"
+          @preview="previewBackground = $event"
+          @save="saveSpace"
+          @upload="upload"
+          @remove="deletion = 'space'"
+          @cancel="closePanel(true)"
+        />
+        <ul v-else-if="panel === 'catalog' && editable" class="grid grid-cols-2 gap-2">
+          <li v-for="(label, key) in catalog" :key="key">
+            <button
+              class="flex h-full w-full items-center gap-2 rounded-xl border border-base-300 px-2.5 py-3 text-left text-sm hover:border-secondary hover:bg-secondary/5"
+              :disabled="savingDisabled"
+              @click="add(key)"
+            >
+              <component :is="catalogIcons[key]" class="size-4 shrink-0 text-secondary" />{{ label }}
+            </button>
+          </li>
+        </ul>
+        <template v-else-if="panel === 'elements'"
+          ><ul class="grid gap-1">
+            <li v-for="o in objects" :key="o.id">
+              <button
+                class="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm hover:bg-base-200"
+                @click="pick(o.id, true)"
+              >
+                <component :is="catalogIcons[o.kind]" class="size-4 shrink-0 text-secondary" /><span
+                  class="break-words"
+                  >{{ o.name }}</span
+                >
+              </button>
+            </li>
+          </ul>
+          <p v-if="!objects.length" class="text-sm">Este espacio aún no tiene elementos.</p></template
+        >
+        <form v-else-if="panel === 'pdf'" class="grid gap-4" @submit.prevent="download">
+          <label class="grid gap-1 text-sm"
+            >Espacios<select v-model="scope" aria-label="Espacios para exportar" class="select w-full">
+              <option value="current">{{ space?.name }}</option>
+              <option value="all">Todos los espacios</option>
+            </select></label
+          ><label class="flex items-center gap-2 text-sm"
+            ><input v-model="listing" type="checkbox" class="checkbox checkbox-sm" />Incluir listado de invitados por
+            mesa</label
+          ><button class="btn btn-primary" :disabled="busy"><Download class="size-4" />Descargar PDF</button>
+        </form>
+        <template v-else-if="item">
+          <p v-if="panel === 'selected'" class="mb-3 text-sm text-base-content/75">
+            {{ item.width }} × {{ item.height }} m<template v-if="tableKind(item.kind)">
+              · {{ item.capacity }} plazas</template
+            >
+          </p>
+          <div
+            v-if="tableKind(item.kind) || editable"
+            class="flex gap-2"
+            role="group"
+            aria-label="Opciones del elemento"
+          >
+            <button
+              v-if="tableKind(item.kind)"
+              class="btn btn-sm flex-1"
+              :class="{ 'btn-active': panel === 'assign' }"
+              @click="openPanel('assign', $event)"
+            >
+              <Armchair class="size-4" />Invitados
+            </button>
+            <button
+              v-if="editable"
+              class="btn btn-sm flex-1"
+              :class="{ 'btn-active': panel === 'object' }"
+              @click="openPanel('object', $event)"
+            >
+              <Settings2 class="size-4" />Propiedades
+            </button>
+          </div>
+          <TableAssignments
+            v-if="panel === 'assign' && tableKind(item.kind)"
+            class="mt-4"
+            :key="item.id"
+            :item="item"
+            :data="data"
+            :rows="groups?.get(item.id) ?? []"
+            :editable="editable"
+            :busy="savingDisabled"
+            @assign="assign"
+          />
+          <ObjectForm
+            v-if="panel === 'object' && editable"
+            class="mt-4"
+            :key="item.id"
+            :item="item"
+            :busy="savingDisabled"
+            @save="saveObject"
+            @remove="deletion = 'item'"
+          />
+        </template>
+      </div>
+    </aside>
+
+    <div class="pointer-events-none absolute inset-x-3 top-[4.6rem] z-30 mx-auto grid max-w-md gap-2">
+      <div v-if="error || imageError" role="alert" class="alert alert-error pointer-events-auto flex flex-wrap">
+        <span>{{ error || imageError }}</span
+        ><button v-if="!pending" class="btn btn-sm" @click="error ? load() : imageAttempt++">
+          {{ error ? 'Actualizar plano' : 'Recargar fondo' }}
+        </button>
+      </div>
+      <div v-if="pending" class="alert alert-warning pointer-events-auto flex flex-wrap">
+        <span>Cambio pendiente: {{ pending.summary }}.</span
+        ><button class="btn btn-sm" :disabled="busy" @click="change(pending)">Reintentar cambio</button
+        ><button class="btn btn-sm btn-ghost" @click="discardPending">Descartar</button>
+      </div>
+      <p
+        role="status"
+        aria-live="polite"
+        class="justify-self-center rounded-full bg-base-100 px-3 py-1 text-xs shadow-sm empty:hidden"
+      >
+        {{ status }}
+      </p>
+    </div>
+    <ConfirmDialog
+      :open="!!deletion"
+      :title="deletion === 'space' ? 'Eliminar espacio' : 'Eliminar elemento'"
+      :message="
+        '¿Eliminar ' +
+        (deletion === 'space' ? space?.name : item?.name) +
+        '? ' +
+        (affected.length ? 'Quedarán sin mesa: ' + affected.join(', ') + '.' : 'Este cambio es permanente.')
+      "
+      :busy="busy"
+      @cancel="deletion = undefined"
+      @confirm="remove"
+    />
+  </section>
+</template>

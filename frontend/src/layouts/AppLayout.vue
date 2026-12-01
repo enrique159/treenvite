@@ -9,7 +9,9 @@ const ui = useUiStore()
 </script>
 
 <template>
+  <main v-if="route.name === 'event-seating'" class="h-dvh overflow-hidden"><RouterView /></main>
   <div
+    v-else
     :class="route.name === 'event-tree' ? 'flex h-dvh flex-col overflow-hidden md:flex-row' : 'min-h-screen md:flex'"
   >
     <AppSidebar v-if="route.name !== 'event-tree' || !ui.isTreeExpanded" />

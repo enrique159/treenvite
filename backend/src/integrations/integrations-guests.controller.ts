@@ -1,3 +1,4 @@
+import { SeatingService } from '../seating/seating.service';
 import {
   Body,
   Controller,
@@ -38,6 +39,7 @@ import {
 export class IntegrationsGuestsController {
   constructor(
     private readonly guests: GuestsService,
+    private readonly seating: SeatingService,
     private readonly apiTokens: ApiTokensService,
   ) {}
 
@@ -68,7 +70,14 @@ export class IntegrationsGuestsController {
     @Query() query: IntegrationGuestListQueryDto,
   ): Promise<IntegrationGuestPageDto> {
     const page = await this.guests.listForEvent(token.eventId, query);
-    return { ...page, items: page.items.map(toIntegrationGuest) };
+    const seating = await this.seating.guestSeating(
+      token.eventId,
+      page.items.map((g) => g.id),
+    );
+    return {
+      ...page,
+      items: page.items.map((g) => toIntegrationGuest(g, seating.get(g.id))),
+    };
   }
 
   @Get(':guestId')
@@ -86,6 +95,7 @@ export class IntegrationsGuestsController {
   ): Promise<IntegrationGuestResponseDto> {
     return toIntegrationGuest(
       await this.guests.getForEvent(token.eventId, guestId),
+      (await this.seating.guestSeating(token.eventId, [guestId])).get(guestId),
     );
   }
 
@@ -144,6 +154,7 @@ export class IntegrationsGuestsController {
     }
     return toIntegrationGuest(
       await this.guests.updateForEvent(token.eventId, guestId, dto),
+      (await this.seating.guestSeating(token.eventId, [guestId])).get(guestId),
     );
   }
 }

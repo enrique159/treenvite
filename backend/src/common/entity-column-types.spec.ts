@@ -9,6 +9,12 @@ import { Guest } from '../guests/entities/guest.entity';
 import { RelationSuggestion } from '../guests/entities/relation-suggestion.entity';
 import { EventInvitation } from '../invitations/entities/event-invitation.entity';
 import { EventMember } from '../members/entities/event-member.entity';
+import {
+  SeatingSpace,
+  SeatingObject,
+  SeatingAssignment,
+  SeatingRevision,
+} from '../seating/seating.entities';
 import { User } from '../users/entities/user.entity';
 
 class MetadataDataSource extends DataSource {
@@ -60,10 +66,14 @@ describe('MySQL entity column types', () => {
         EventAccessGrant,
         Guest,
         RelationSuggestion,
+        SeatingSpace,
+        SeatingObject,
+        SeatingAssignment,
+        SeatingRevision,
       ],
     });
 
     await expect(dataSource.buildForTest()).resolves.toBeUndefined();
-    expect(dataSource.entityMetadatas).toHaveLength(11);
+    expect(dataSource.entityMetadatas).toHaveLength(15);
   });
 });
