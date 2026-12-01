@@ -16,7 +16,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     <meta
       name="description"
-      content="Treenvite es una aplicación web para crear eventos, gestionar invitados en tabla o árbol, colaborar y exportar datos. El acceso con Google usa únicamente identidad básica para autenticar tu cuenta."
+      content="Organiza gratis tu lista de invitados en tabla o árbol. Lleva el control de confirmaciones y acompañantes y distribuye las mesas de tu evento con Treenvite."
     />
     <meta name="robots" content="index, follow" />
     <meta name="application-name" content="Treenvite" />
@@ -24,7 +24,7 @@
     <meta property="og:title" content="Treenvite" />
     <meta
       property="og:description"
-      content="Crea eventos, organiza invitados y sus relaciones, gestiona confirmaciones y colabora con tu equipo."
+      content="Tu lista de invitados, confirmaciones y relaciones en un solo lugar. Organiza tu evento con Treenvite, 100% gratis."
     />
     <meta property="og:type" content="website" />
     <title>Treenvite</title>
@@ -34,9 +34,10 @@
         "@type": "WebApplication",
         "name": "Treenvite",
         "url": "https://treenvite.click/",
-        "description": "Aplicación web para crear eventos, gestionar invitados en tabla o árbol, colaborar y exportar datos.",
+        "description": "Herramienta gratuita para gestionar invitados en tabla o árbol, seguir confirmaciones y asignar mesas y asientos.",
         "applicationCategory": "EventManagementApplication",
-        "operatingSystem": "Web"
+        "operatingSystem": "Web",
+        "isAccessibleForFree": true
       }
     </script>
   </head>
@@ -52,9 +53,9 @@
       -->
       <div class="min-h-screen bg-base-100 text-base-content">
         <header class="border-b border-base-300 bg-base-100">
-          <nav class="mx-auto flex max-w-5xl items-center justify-between gap-4 px-5 py-5" aria-label="Principal">
+          <nav class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-5 py-5" aria-label="Principal">
             <a class="text-xl font-bold text-secondary" href="/" aria-label="Treenvite, inicio">Treenvite</a>
-            <div class="flex items-center gap-4 text-sm">
+            <div class="flex flex-wrap items-center gap-4 text-sm">
               <a class="link link-hover" href="/documentacion/api">Documentación API</a>
               <a class="link link-hover" href="/privacidad">Aviso de privacidad</a>
               <a class="btn btn-primary btn-sm" href="/auth/login">Iniciar sesión</a>
@@ -64,12 +65,12 @@
         <main class="mx-auto max-w-5xl px-5 py-14 sm:py-20">
           <h1 class="text-2xl font-bold text-secondary">Treenvite</h1>
           <p class="mt-4 max-w-4xl font-display text-4xl text-secondary sm:text-6xl">
-            Organiza los invitados y relaciones de tu evento
+            Organiza a tus invitados gratis
           </p>
           <p class="mt-6 max-w-3xl text-lg leading-8">
             Treenvite es una aplicación web para crear y administrar eventos. Permite registrar invitados, organizar sus
-            relaciones en una tabla o árbol visual, gestionar confirmaciones y acompañantes, colaborar con otras
-            personas mediante invitaciones o códigos temporales y exportar la información en formato CSV.
+            relaciones en una tabla o árbol visual y gestionar confirmaciones y acompañantes. También puedes diseñar
+            espacios con mesas y asientos. Todas las funciones son gratuitas.
           </p>
 
           <section class="mt-12" aria-labelledby="static-functions-title">
@@ -81,6 +82,8 @@
               <li>Invitar colaboradores y compartir accesos temporales.</li>
               <li>Consultar métricas de confirmación.</li>
               <li>Exportar la lista de invitados en CSV.</li>
+              <li>Diseñar planos a escala y asignar mesas o sillas numeradas.</li>
+              <li>Descargar los planos en PDF con un listado opcional por mesa.</li>
             </ul>
           </section>
 
@@ -103,7 +106,7 @@
           </section>
 
           <div class="mt-10 flex flex-wrap gap-3">
-            <a class="btn btn-primary" href="/auth/register">Crear una cuenta</a>
+            <a class="btn btn-primary" href="/auth/register">Crear cuenta gratis</a>
             <a class="btn btn-ghost" href="/auth/login">Ya tengo cuenta</a>
           </div>
         </main>
