@@ -2,7 +2,9 @@ import { MarkerType, type Edge, type Node, type XYPosition } from '@xyflow/vue'
 import type { Guest } from '../types'
 
 export const guestNodeWidth = 248
-export const guestNodeHeight = 152
+export const guestNodeMinHeight = 112
+/** Min-height used for layout math; cards grow past it when they list companions. */
+export const guestNodeHeight = guestNodeMinHeight
 export const guestTreeGridSize = 16
 export const mainRowMinGuestY = guestNodeHeight + guestTreeGridSize
 const columnGap = 40
@@ -131,7 +133,7 @@ export function layoutGuestTree(
       type: 'guest',
       position: branch.position,
       width: guestNodeWidth,
-      height: guestNodeHeight,
+      // No fixed height: the card uses guestNodeMinHeight and grows with companions.
       ...(anchored && { draggable: false }),
       ...(belowMainRow && {
         extent: [

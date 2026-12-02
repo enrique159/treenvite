@@ -110,7 +110,8 @@ const edges = computed(() =>
 )
 
 function centerGuest(node: GuestFlowNode, zoom: number, duration = 0) {
-  void flow.setCenter(node.position.x + guestNodeWidth / 2, node.position.y + guestNodeHeight / 2, { zoom, duration })
+  const height = node.measured?.height ?? guestNodeHeight
+  void flow.setCenter(node.position.x + guestNodeWidth / 2, node.position.y + height / 2, { zoom, duration })
 }
 
 function initializeViewport() {

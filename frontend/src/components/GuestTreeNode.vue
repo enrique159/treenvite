@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import type { Guest } from '../types'
 import GuestAvatar from './GuestAvatar.vue'
 import InitialsAvatar from './InitialsAvatar.vue'
+import { guestNodeMinHeight } from './guestTreeLayout'
 
 const props = defineProps<{
   guest: Guest
@@ -44,7 +45,8 @@ const hiddenCompanionsCount = computed(() => namedCompanions.value.length - visi
 <template>
   <article
     :data-guest-id="guest.id"
-    class="relative flex size-full flex-col justify-between rounded-2xl border bg-base-100 px-3.5 pb-2.5 pt-3 text-base-content shadow-[0_3px_8px_-4px_var(--color-secondary)] transition-shadow"
+    :style="{ minHeight: `${guestNodeMinHeight}px` }"
+    class="relative flex w-full flex-col justify-between rounded-2xl border bg-base-100 px-3.5 pb-2.5 pt-3 text-base-content shadow-[0_3px_8px_-4px_var(--color-secondary)] transition-shadow"
     :class="[
       match || selected
         ? 'border-primary ring-2 ring-primary/35'
@@ -88,16 +90,16 @@ const hiddenCompanionsCount = computed(() => namedCompanions.value.length - visi
     <div v-if="!organizer || editable" class="flex min-w-0 flex-col gap-1.5 border-t border-base-300/80 pt-2">
       <ul
         v-if="!organizer && visibleCompanions.length"
-        class="flex min-w-0 flex-col gap-0.5"
+        class="min-w-0 space-y-0.5 pb-1"
         :aria-label="`Acompañantes de ${guest.name}`"
       >
         <li
           v-for="(name, index) in visibleCompanions"
           :key="`${name}-${index}`"
-          class="truncate text-xs text-base-content/75"
-          :title="name"
+          class="flex min-w-0 items-center gap-1.5 text-xs text-base-content/75"
         >
-          {{ name }}
+          <span class="size-1.5 shrink-0 rounded-full bg-secondary/60" aria-hidden="true"></span>
+          <span class="min-w-0 flex-1 truncate" :title="name">{{ name }}</span>
         </li>
         <li v-if="hiddenCompanionsCount > 0" class="text-xs font-semibold text-secondary">
           + {{ hiddenCompanionsCount }} más
