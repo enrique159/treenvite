@@ -43,7 +43,6 @@ const nodes = shallowRef<GuestFlowNode[]>([])
 const guestIds = computed(() => new Set(props.guests.map((guest) => guest.id)))
 const canvas = ref<HTMLElement | null>(null)
 const multiSelect = ref(false)
-const selectedCount = computed(() => nodes.value.filter((node) => node.selected).length)
 
 function toggleMultiSelect() {
   multiSelect.value = !multiSelect.value
@@ -232,52 +231,51 @@ function moveWithArrowKey(event: KeyboardEvent) {
         <Network class="size-4" aria-hidden="true" />
         {{ guestCount }} {{ guestCount === 1 ? 'invitado' : 'invitados' }}
       </div>
-      <button
-        v-if="editable"
-        type="button"
-        class="btn btn-sm"
-        :class="multiSelect ? 'btn-primary' : 'btn-outline'"
-        :aria-pressed="multiSelect"
-        aria-label="Selección múltiple"
-        title="Selección múltiple: arrastra un área para seleccionar varias tarjetas y moverlas juntas"
-        :disabled="busy"
-        @click="toggleMultiSelect"
-      >
-        <BoxSelect class="size-4" aria-hidden="true" />Selección múltiple
-      </button>
-      <span v-if="selectedCount > 0" class="text-xs text-base-content/75" role="status">
-        {{ selectedCount }} {{ selectedCount === 1 ? 'seleccionada' : 'seleccionadas' }}
-      </span>
-      <form
-        class="flex w-full flex-wrap items-center gap-x-2 gap-y-1 sm:w-auto"
-        role="search"
-        @submit.prevent="focusNextMatch"
-      >
-        <label class="input input-sm min-w-0 flex-1 sm:w-56">
-          <Search class="size-4 shrink-0 text-secondary" aria-hidden="true" />
-          <input v-model="query" type="search" aria-label="Buscar en el árbol" placeholder="Buscar invitado…" />
-        </label>
-        <button
-          type="submit"
-          class="btn btn-sm btn-square btn-outline border-base-300 text-secondary"
-          aria-label="Centrar siguiente coincidencia"
-          title="Centrar siguiente coincidencia"
-          :disabled="!matches.length"
+      <div class="flex flex-wrap items-center gap-2">
+        <form
+          class="flex w-full flex-wrap items-center gap-x-2 gap-y-1 sm:w-auto"
+          role="search"
+          @submit.prevent="focusNextMatch"
         >
-          <LocateFixed class="size-4" aria-hidden="true" />
+          <label class="input input-sm min-w-0 flex-1 sm:w-56">
+            <Search class="size-4 shrink-0 text-secondary" aria-hidden="true" />
+            <input v-model="query" type="search" aria-label="Buscar en el árbol" placeholder="Buscar invitado…" />
+          </label>
+          <button
+            type="submit"
+            class="btn btn-sm btn-square btn-outline border-base-300 text-secondary"
+            aria-label="Centrar siguiente coincidencia"
+            title="Centrar siguiente coincidencia"
+            :disabled="!matches.length"
+          >
+            <LocateFixed class="size-4" aria-hidden="true" />
+          </button>
+          <span class="basis-full text-xs text-base-content/75 sm:basis-auto" role="status">
+            <template v-if="query.trim()">
+              {{
+                matches.length
+                  ? matchIndex >= 0
+                    ? `${matchIndex + 1} de ${matches.length}`
+                    : `${matches.length} ${matches.length === 1 ? 'coincidencia' : 'coincidencias'}`
+                  : 'Sin coincidencias'
+              }}
+            </template>
+          </span>
+        </form>
+        <button
+          v-if="editable"
+          type="button"
+          class="btn btn-square btn-sm"
+          :class="multiSelect ? 'btn-primary' : 'btn-ghost'"
+          :aria-pressed="multiSelect"
+          aria-label="Selección múltiple"
+          title="Selección múltiple: arrastra un área para seleccionar varias tarjetas y moverlas juntas"
+          :disabled="busy"
+          @click="toggleMultiSelect"
+        >
+          <BoxSelect class="size-4" aria-hidden="true" />
         </button>
-        <span class="basis-full text-xs text-base-content/75 sm:basis-auto" role="status">
-          <template v-if="query.trim()">
-            {{
-              matches.length
-                ? matchIndex >= 0
-                  ? `${matchIndex + 1} de ${matches.length}`
-                  : `${matches.length} ${matches.length === 1 ? 'coincidencia' : 'coincidencias'}`
-                : 'Sin coincidencias'
-            }}
-          </template>
-        </span>
-      </form>
+      </div>
     </div>
     <div
       ref="canvas"
@@ -295,6 +293,7 @@ function moveWithArrowKey(event: KeyboardEvent) {
         force-color-mode="light"
         :nodes-draggable="editable && !busy"
         :selection-on-drag="multiSelect"
+        :pan-on-drag="multiSelect ? [1, 2] : true"
         selection-key-code="Shift"
         snap-to-grid
         :snap-grid="snapGrid"
