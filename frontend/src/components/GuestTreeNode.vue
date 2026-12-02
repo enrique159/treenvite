@@ -34,6 +34,11 @@ const subtitle = computed(() =>
     .filter(Boolean)
     .join(' · '),
 )
+const namedCompanions = computed(() =>
+  (props.guest.companionNames ?? []).map((name) => (name ?? '').trim()).filter(Boolean),
+)
+const visibleCompanions = computed(() => namedCompanions.value.slice(0, 2))
+const hiddenCompanionsCount = computed(() => namedCompanions.value.length - visibleCompanions.value.length)
 </script>
 
 <template>
@@ -80,37 +85,56 @@ const subtitle = computed(() =>
         <Pencil class="size-4" aria-hidden="true" />
       </button>
     </div>
-    <div v-if="!organizer || editable" class="flex min-w-0 items-center gap-2 border-t border-base-300/80 pt-2">
-      <span
-        v-if="!organizer"
-        class="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold"
-        :class="status.badge"
+    <div v-if="!organizer || editable" class="flex min-w-0 flex-col gap-1.5 border-t border-base-300/80 pt-2">
+      <ul
+        v-if="!organizer && visibleCompanions.length"
+        class="flex min-w-0 flex-col gap-0.5"
+        :aria-label="`Acompañantes de ${guest.name}`"
       >
-        <span class="size-1.5 rounded-full" :class="status.dot" aria-hidden="true"></span>
-        {{ status.label }}
-      </span>
-      <span
-        v-if="!organizer && guest.companions"
-        class="inline-flex items-center gap-1 text-xs font-semibold text-base-content/75"
-        :title="`${guest.companions} acompañantes`"
-      >
-        <UserRoundPlus class="size-3.5" aria-hidden="true" />
-        <span aria-hidden="true">{{ guest.companions }}</span>
-        <span class="sr-only">{{ guest.companions }} acompañantes</span>
-      </span>
-      <button
-        v-if="editable"
-        type="button"
-        class="btn btn-ghost nodrag nopan -my-1 -mr-0.5 ml-auto h-8 min-h-0 text-secondary"
-        :class="organizer ? 'btn-xs' : 'btn-square size-8'"
-        :aria-label="`Agregar invitado relacionado con ${guest.name}`"
-        title="Agregar invitado relacionado"
-        :disabled="busy"
-        @click.stop="emit('add', guest)"
-      >
-        <Plus class="size-4" aria-hidden="true" />
-        <span v-if="organizer">Agregar invitado</span>
-      </button>
+        <li
+          v-for="(name, index) in visibleCompanions"
+          :key="`${name}-${index}`"
+          class="truncate text-xs text-base-content/75"
+          :title="name"
+        >
+          {{ name }}
+        </li>
+        <li v-if="hiddenCompanionsCount > 0" class="text-xs font-semibold text-secondary">
+          + {{ hiddenCompanionsCount }} más
+        </li>
+      </ul>
+      <div class="flex min-w-0 items-center gap-2">
+        <span
+          v-if="!organizer"
+          class="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold"
+          :class="status.badge"
+        >
+          <span class="size-1.5 rounded-full" :class="status.dot" aria-hidden="true"></span>
+          {{ status.label }}
+        </span>
+        <span
+          v-if="!organizer && guest.companions"
+          class="inline-flex items-center gap-1 text-xs font-semibold text-base-content/75"
+          :title="`${guest.companions} acompañantes`"
+        >
+          <UserRoundPlus class="size-3.5" aria-hidden="true" />
+          <span aria-hidden="true">{{ guest.companions }}</span>
+          <span class="sr-only">{{ guest.companions }} acompañantes</span>
+        </span>
+        <button
+          v-if="editable"
+          type="button"
+          class="btn btn-ghost nodrag nopan -my-1 -mr-0.5 ml-auto h-8 min-h-0 text-secondary"
+          :class="organizer ? 'btn-xs' : 'btn-square size-8'"
+          :aria-label="`Agregar invitado relacionado con ${guest.name}`"
+          title="Agregar invitado relacionado"
+          :disabled="busy"
+          @click.stop="emit('add', guest)"
+        >
+          <Plus class="size-4" aria-hidden="true" />
+          <span v-if="organizer">Agregar invitado</span>
+        </button>
+      </div>
     </div>
     <Handle
       type="source"

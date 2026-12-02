@@ -2,7 +2,7 @@ import { MarkerType, type Edge, type Node, type XYPosition } from '@xyflow/vue'
 import type { Guest } from '../types'
 
 export const guestNodeWidth = 248
-export const guestNodeHeight = 112
+export const guestNodeHeight = 152
 export const guestTreeGridSize = 16
 export const mainRowMinGuestY = guestNodeHeight + guestTreeGridSize
 const columnGap = 40
