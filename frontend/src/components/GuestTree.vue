@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LocateFixed, Network, Search } from '@lucide/vue'
+import { BoxSelect, LocateFixed, Network, Search } from '@lucide/vue'
 import {
   Background,
   Controls,
@@ -42,6 +42,15 @@ const hasMainRoots = computed(() => guestCount.value < props.guests.length)
 const nodes = shallowRef<GuestFlowNode[]>([])
 const guestIds = computed(() => new Set(props.guests.map((guest) => guest.id)))
 const canvas = ref<HTMLElement | null>(null)
+const multiSelect = ref(false)
+const selectedCount = computed(() => nodes.value.filter((node) => node.selected).length)
+
+function toggleMultiSelect() {
+  multiSelect.value = !multiSelect.value
+  if (!multiSelect.value) {
+    nodes.value = nodes.value.map((node) => (node.selected ? { ...node, selected: false } : node))
+  }
+}
 const query = ref('')
 const activeMatch = ref<string | null>(null)
 let touchDrag: {
@@ -145,8 +154,12 @@ function savePosition(guestId: string, position: XYPosition) {
   emit('positionChange', guestId, snapped)
 }
 
-function finishDrag({ node }: NodeDragEvent<GuestFlowNode>) {
-  if (props.editable && !props.busy && node.draggable !== false) savePosition(node.id, node.position)
+function finishDrag({ nodes: dragged }: NodeDragEvent<GuestFlowNode>) {
+  if (!props.editable || props.busy) return
+  for (const draggedNode of dragged) {
+    if (draggedNode.draggable === false) continue
+    savePosition(draggedNode.id, draggedNode.position)
+  }
 }
 
 function startTouchDrag(event: PointerEvent) {
@@ -219,6 +232,22 @@ function moveWithArrowKey(event: KeyboardEvent) {
         <Network class="size-4" aria-hidden="true" />
         {{ guestCount }} {{ guestCount === 1 ? 'invitado' : 'invitados' }}
       </div>
+      <button
+        v-if="editable"
+        type="button"
+        class="btn btn-sm"
+        :class="multiSelect ? 'btn-primary' : 'btn-outline'"
+        :aria-pressed="multiSelect"
+        aria-label="Selección múltiple"
+        title="Selección múltiple: arrastra un área para seleccionar varias tarjetas y moverlas juntas"
+        :disabled="busy"
+        @click="toggleMultiSelect"
+      >
+        <BoxSelect class="size-4" aria-hidden="true" />Selección múltiple
+      </button>
+      <span v-if="selectedCount > 0" class="text-xs text-base-content/75" role="status">
+        {{ selectedCount }} {{ selectedCount === 1 ? 'seleccionada' : 'seleccionadas' }}
+      </span>
       <form
         class="flex w-full flex-wrap items-center gap-x-2 gap-y-1 sm:w-auto"
         role="search"
@@ -265,13 +294,14 @@ function moveWithArrowKey(event: KeyboardEvent) {
         :edges="edges"
         force-color-mode="light"
         :nodes-draggable="editable && !busy"
+        :selection-on-drag="multiSelect"
+        selection-key-code="Shift"
         snap-to-grid
         :snap-grid="snapGrid"
         :nodes-connectable="false"
         :edges-focusable="false"
         :edges-reconnectable="false"
         :delete-key-code="null"
-        :selection-key-code="null"
         :multi-selection-key-code="null"
         zoom-on-scroll
         :zoom-on-double-click="false"
@@ -330,7 +360,9 @@ function moveWithArrowKey(event: KeyboardEvent) {
     <p class="hidden shrink-0 border-t border-base-300 px-3 py-2.5 text-xs text-base-content/75 sm:block sm:px-5">
       Arrastra el fondo para moverte y usa la rueda para hacer zoom.
       <template v-if="editable"
-        >Arrastra una tarjeta o muévela con las flechas. Para cambiar su relación, usa el botón de edición.</template
+        >Arrastra una tarjeta o muévela con las flechas. Para cambiar su relación, usa el botón de edición. Mantén Shift
+        y arrastra para seleccionar varias tarjetas, o activa Selección múltiple; luego arrastra una de ellas para
+        moverlas todas.</template
       >
     </p>
   </template>
@@ -377,5 +409,11 @@ function moveWithArrowKey(event: KeyboardEvent) {
 .guest-tree-canvas :deep(.guest-tree-edge-highlight) {
   --xy-edge-stroke: var(--color-primary);
   --xy-edge-stroke-width: 2.75;
+}
+
+.guest-tree-canvas :deep(.vue-flow__selection) {
+  background: color-mix(in oklab, var(--color-primary) 12%, transparent);
+  border: 1px solid var(--color-primary);
+  border-radius: 0.5rem;
 }
 </style>
