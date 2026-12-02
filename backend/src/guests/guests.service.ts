@@ -124,9 +124,15 @@ export class GuestsService implements OnApplicationBootstrap {
       builder.andWhere('guest.rsvp = :rsvp', { rsvp: query.rsvp });
     if (query.group)
       builder.andWhere('guest.groupName = :group', { group: query.group });
-    const allowedSort = ['name', 'groupName', 'rsvp', 'createdAt'].includes(
-      query.sort,
-    )
+    const allowedSort = [
+      'name',
+      'groupName',
+      'relationLabel',
+      'invitedBySide',
+      'rsvp',
+      'companions',
+      'createdAt',
+    ].includes(query.sort)
       ? query.sort
       : 'name';
     const direction = query.direction.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';

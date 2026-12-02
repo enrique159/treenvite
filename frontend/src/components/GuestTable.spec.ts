@@ -65,6 +65,36 @@ describe('GuestTable', () => {
     expect(wrapper.find('tfoot [role="alert"]').text()).toContain('al menos 2 caracteres')
   })
 
+  it('emits sort changes from the sortable headers', async () => {
+    const wrapper = mount(GuestTable, { props: { guests: [guest] } })
+    expect(wrapper.find('th[aria-sort="ascending"]').text()).toContain('Invitado')
+    await wrapper.find('button[aria-label="Ordenar por Grupo"]').trigger('click')
+    expect(wrapper.emitted('sortChange')?.[0]?.[0]).toBe('groupName')
+  })
+
+  it('shows descending state when sorting by the active column', () => {
+    const wrapper = mount(GuestTable, { props: { guests: [guest], sort: 'rsvp', direction: 'DESC' } })
+    expect(wrapper.find('th[aria-sort="descending"]').text()).toContain('Confirmación')
+  })
+
+  it('hides a column and its quick row cell from the columns menu', async () => {
+    const onQuickAdd = vi.fn()
+    const wrapper = mount(GuestTable, { props: { guests: [guest], onQuickAdd } })
+    expect(wrapper.find('thead').text()).toContain('Grupo')
+    await wrapper.find('input[aria-label="Mostrar columna Grupo"]').setValue(false)
+    expect(wrapper.find('thead').text()).not.toContain('Grupo')
+    expect(wrapper.find('tbody').text()).not.toContain('Familia')
+    expect(wrapper.find('tfoot input[aria-label="Grupo del nuevo invitado"]').exists()).toBe(false)
+  })
+
+  it('expands companions and lists registered names', async () => {
+    const withNames: Guest = { ...guest, companions: 2, companionNames: ['María López', ''] }
+    const wrapper = mount(GuestTable, { props: { guests: [withNames] } })
+    await wrapper.find('button[aria-label="Mostrar acompañantes de Ana Torres"]').trigger('click')
+    expect(wrapper.find('#companions-guest-1').text()).toContain('María López')
+    expect(wrapper.find('#companions-guest-1').text()).toContain('1 acompañante sin nombre registrado')
+  })
+
   it('keeps the typed name and shows the error when quick add fails', async () => {
     const onQuickAdd = vi.fn().mockRejectedValue(new Error('Falla de red'))
     const wrapper = mount(GuestTable, { props: { guests: [guest], onQuickAdd } })

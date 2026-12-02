@@ -16,6 +16,8 @@ const guests = useGuestsStore()
 const toasts = useToastsStore()
 const search = ref('')
 const rsvp = ref<'all' | RsvpStatus>('all')
+const sort = ref('name')
+const direction = ref<'ASC' | 'DESC'>('ASC')
 const page = ref(1)
 const modal = ref(false)
 const selected = ref<Guest | null>(null)
@@ -31,8 +33,17 @@ const params = computed(() => {
   const value = new URLSearchParams({ page: String(page.value), limit: '200' })
   if (search.value) value.set('search', search.value)
   if (rsvp.value !== 'all') value.set('rsvp', rsvp.value)
+  value.set('sort', sort.value)
+  value.set('direction', direction.value)
   return value
 })
+function changeSort(field: string): void {
+  if (sort.value === field) direction.value = direction.value === 'ASC' ? 'DESC' : 'ASC'
+  else {
+    sort.value = field
+    direction.value = 'ASC'
+  }
+}
 let timer: ReturnType<typeof setTimeout>
 async function load() {
   try {
@@ -41,7 +52,7 @@ async function load() {
     toasts.error(cause instanceof ApiError ? cause.message : 'No pudimos cargar los invitados')
   }
 }
-watch([search, rsvp], () => {
+watch([search, rsvp, sort, direction], () => {
   clearTimeout(timer)
   timer = setTimeout(() => {
     page.value = 1
@@ -175,8 +186,11 @@ async function exportGuests() {
           :guests="guests.items"
           :loading="guests.loading"
           :relation-options="guests.relationSuggestions"
+          :sort="sort"
+          :direction="direction"
           :on-quick-add="quickAdd"
           @edit="open"
+          @sort-change="changeSort"
         />
         <div v-if="!guests.loading && !guests.items.length" class="grid min-h-64 place-items-center text-center">
           <div class="px-6 py-12">

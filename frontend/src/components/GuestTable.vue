@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { MoreHorizontal, Plus } from '@lucide/vue'
-import { nextTick, reactive, ref, watch } from 'vue'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, Columns3, MoreHorizontal, Plus } from '@lucide/vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { GUEST_GROUP_OPTIONS } from '../constants/guest-options'
 import { ApiError } from '../services/api'
 import type { GuestPayload } from '../stores/guests'
@@ -12,13 +12,58 @@ const props = withDefaults(
     guests: Guest[]
     loading?: boolean
     relationOptions?: string[]
+    sort?: string
+    direction?: 'ASC' | 'DESC'
     onQuickAdd?: (payload: GuestPayload) => Promise<unknown>
   }>(),
-  { loading: false, relationOptions: () => [], onQuickAdd: undefined },
+  { loading: false, relationOptions: () => [], sort: 'name', direction: 'ASC', onQuickAdd: undefined },
 )
-const emit = defineEmits<{ edit: [guest: Guest] }>()
+const emit = defineEmits<{ edit: [guest: Guest]; sortChange: [field: string] }>()
 const status: Record<RsvpStatus, string> = { confirmed: 'Confirmado', pending: 'Pendiente', declined: 'No asiste' }
 const side = { groom: 'Novio', bride: 'Novia' } as const
+
+interface TableColumn {
+  key: 'name' | 'groupName' | 'relationLabel' | 'invitedBySide' | 'rsvp' | 'companions'
+  label: string
+}
+const columns: TableColumn[] = [
+  { key: 'name', label: 'Invitado' },
+  { key: 'groupName', label: 'Grupo' },
+  { key: 'relationLabel', label: 'Relación' },
+  { key: 'invitedBySide', label: 'Por parte de' },
+  { key: 'rsvp', label: 'Confirmación' },
+  { key: 'companions', label: 'Personas' },
+]
+const toggleableColumns = columns.filter((column) => column.key !== 'name')
+const hiddenColumns = ref<string[]>([])
+const visibleColumns = computed(() => columns.filter((column) => !hiddenColumns.value.includes(column.key)))
+const expandColspan = computed(() => visibleColumns.value.length + 1)
+function isColumnVisible(key: string): boolean {
+  return !hiddenColumns.value.includes(key)
+}
+function toggleColumn(key: string): void {
+  hiddenColumns.value = isColumnVisible(key)
+    ? [...hiddenColumns.value, key]
+    : hiddenColumns.value.filter((hidden) => hidden !== key)
+}
+function sortAria(key: string): 'ascending' | 'descending' | 'none' {
+  if (props.sort !== key) return 'none'
+  return props.direction === 'DESC' ? 'descending' : 'ascending'
+}
+
+const expandedIds = ref<string[]>([])
+function isExpanded(id: string): boolean {
+  return expandedIds.value.includes(id)
+}
+function toggleExpanded(id: string): void {
+  expandedIds.value = isExpanded(id) ? expandedIds.value.filter((open) => open !== id) : [...expandedIds.value, id]
+}
+function namedCompanionsOf(guest: Guest): string[] {
+  return (guest.companionNames ?? []).map((name) => (name ?? '').trim()).filter(Boolean)
+}
+function unnamedCompanionsOf(guest: Guest): number {
+  return Math.max(guest.companions - namedCompanionsOf(guest).length, 0)
+}
 
 interface QuickAddDraft {
   name: string
@@ -136,8 +181,7 @@ watch(
         <span class="min-w-0">
           <strong class="block truncate text-sm leading-tight">{{ guest.name }}</strong>
           <span class="block truncate text-xs opacity-55"
-            >{{ guest.relationLabel }} · {{ guest.groupName }} · {{ guest.companions + 1 }}
-            pers.</span
+            >{{ guest.relationLabel }} · {{ guest.groupName }} · {{ guest.companions + 1 }} pers.</span
           >
         </span>
         <span
@@ -175,71 +219,149 @@ watch(
       </form>
       <p v-if="onQuickAdd && quickError" class="px-1 text-xs text-error" role="alert">{{ quickError }}</p>
     </div>
+    <div class="hidden justify-end px-2 pb-2 sm:flex">
+      <details class="dropdown dropdown-end">
+        <summary class="btn btn-outline btn-sm" aria-label="Mostrar u ocultar columnas">
+          <Columns3 class="size-4" aria-hidden="true" />Columnas
+        </summary>
+        <ul class="dropdown-content menu z-20 w-56 rounded-box bg-base-100 p-2 shadow">
+          <li v-for="column in toggleableColumns" :key="column.key">
+            <label class="label cursor-pointer gap-2">
+              <input
+                type="checkbox"
+                class="checkbox checkbox-sm"
+                :checked="isColumnVisible(column.key)"
+                :aria-label="`Mostrar columna ${column.label}`"
+                @change="toggleColumn(column.key)"
+              />
+              <span class="label-text">{{ column.label }}</span>
+            </label>
+          </li>
+        </ul>
+      </details>
+    </div>
     <div ref="scrollEl" class="hidden max-h-[60vh] overflow-auto sm:block">
       <table class="table">
         <thead class="sticky top-0 z-10 bg-base-100">
           <tr>
-            <th>Invitado</th>
-            <th>Grupo</th>
-            <th>Relación</th>
-            <th>Por parte de</th>
-            <th>Confirmación</th>
-            <th class="text-right">Personas</th>
-            <th></th>
+            <th class="w-8"><span class="sr-only">Acompañantes</span></th>
+            <th
+              v-for="column in visibleColumns"
+              :key="column.key"
+              :aria-sort="sortAria(column.key)"
+              :class="{ 'text-right': column.key === 'companions' }"
+            >
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 font-bold hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                :class="{ 'flex-row-reverse': column.key === 'companions' }"
+                :aria-label="`Ordenar por ${column.label}`"
+                @click="emit('sortChange', column.key)"
+              >
+                {{ column.label }}
+                <ArrowUp
+                  v-if="props.sort === column.key && props.direction === 'ASC'"
+                  class="size-3.5"
+                  aria-hidden="true"
+                />
+                <ArrowDown v-else-if="props.sort === column.key" class="size-3.5" aria-hidden="true" />
+                <ChevronsUpDown v-else class="size-3.5 opacity-40" aria-hidden="true" />
+              </button>
+            </th>
+            <th><span class="sr-only">Acciones</span></th>
           </tr>
         </thead>
         <tbody>
-          <tr
-            v-for="guest in guests"
-            :key="guest.id"
-            class="cursor-pointer hover:bg-base-200"
-            @click="emit('edit', guest)"
-          >
-            <td>
-              <div class="flex items-center gap-3">
-                <GuestAvatar :name="guest.name" :avatar="guest.avatar" />
-                <div>
-                  <div class="font-bold">{{ guest.name }}</div>
-                  <div class="text-xs opacity-45">{{ guest.email || guest.phone || 'Sin contacto' }}</div>
+          <template v-for="guest in guests" :key="guest.id">
+            <tr class="cursor-pointer hover:bg-base-200" @click="emit('edit', guest)">
+              <td class="w-8">
+                <button
+                  v-if="guest.companions > 0"
+                  type="button"
+                  class="btn btn-ghost btn-square btn-xs"
+                  :aria-expanded="isExpanded(guest.id)"
+                  :aria-controls="`companions-${guest.id}`"
+                  :aria-label="`${isExpanded(guest.id) ? 'Ocultar' : 'Mostrar'} acompañantes de ${guest.name}`"
+                  @click.stop="toggleExpanded(guest.id)"
+                >
+                  <ChevronDown
+                    class="size-4 transition-transform"
+                    :class="{ 'rotate-180': isExpanded(guest.id) }"
+                    aria-hidden="true"
+                  />
+                </button>
+              </td>
+              <td v-if="isColumnVisible('name')">
+                <div class="flex items-center gap-3">
+                  <GuestAvatar :name="guest.name" :avatar="guest.avatar" />
+                  <div>
+                    <div class="font-bold">{{ guest.name }}</div>
+                    <div class="text-xs opacity-45">{{ guest.email || guest.phone || 'Sin contacto' }}</div>
+                  </div>
                 </div>
-              </div>
-            </td>
-            <td>
-              <span class="badge badge-ghost badge-sm">{{ guest.groupName }}</span>
-            </td>
-            <td>{{ guest.relationLabel }}</td>
-            <td>{{ guest.invitedBySide ? side[guest.invitedBySide] : '—' }}</td>
-            <td>
-              <span
-                class="badge badge-sm"
-                :class="
-                  guest.rsvp === 'confirmed'
-                    ? 'badge-success badge-soft'
-                    : guest.rsvp === 'pending'
-                      ? 'badge-warning badge-soft'
-                      : 'badge-error badge-soft'
-                "
-                >{{ status[guest.rsvp] }}</span
-              >
-            </td>
-            <td class="text-right">
-              <span class="font-semibold">{{ guest.companions + 1 }}</span>
-              <span v-if="guest.companions > 0" class="ml-1 text-xs opacity-55">(+{{ guest.companions }})</span>
-            </td>
-            <td>
-              <button
-                class="btn btn-ghost btn-square btn-sm"
-                :aria-label="`Editar a ${guest.name}`"
-                @click.stop="emit('edit', guest)"
-              >
-                <MoreHorizontal class="size-4" />
-              </button>
-            </td>
-          </tr>
+              </td>
+              <td v-if="isColumnVisible('groupName')">
+                <span class="badge badge-ghost badge-sm">{{ guest.groupName }}</span>
+              </td>
+              <td v-if="isColumnVisible('relationLabel')">{{ guest.relationLabel }}</td>
+              <td v-if="isColumnVisible('invitedBySide')">
+                {{ guest.invitedBySide ? side[guest.invitedBySide] : '—' }}
+              </td>
+              <td v-if="isColumnVisible('rsvp')">
+                <span
+                  class="badge badge-sm"
+                  :class="
+                    guest.rsvp === 'confirmed'
+                      ? 'badge-success badge-soft'
+                      : guest.rsvp === 'pending'
+                        ? 'badge-warning badge-soft'
+                        : 'badge-error badge-soft'
+                  "
+                  >{{ status[guest.rsvp] }}</span
+                >
+              </td>
+              <td v-if="isColumnVisible('companions')" class="text-right">
+                <span class="font-semibold">{{ guest.companions + 1 }}</span>
+                <span v-if="guest.companions > 0" class="ml-1 text-xs opacity-55">(+{{ guest.companions }})</span>
+              </td>
+              <td>
+                <button
+                  class="btn btn-ghost btn-square btn-sm"
+                  :aria-label="`Editar a ${guest.name}`"
+                  @click.stop="emit('edit', guest)"
+                >
+                  <MoreHorizontal class="size-4" />
+                </button>
+              </td>
+            </tr>
+            <tr v-if="isExpanded(guest.id)" :id="`companions-${guest.id}`" class="bg-base-200/50 hover:bg-base-200/50">
+              <td></td>
+              <td :colspan="expandColspan">
+                <ul class="space-y-0.5 py-1" :aria-label="`Acompañantes de ${guest.name}`">
+                  <li
+                    v-for="(name, index) in namedCompanionsOf(guest)"
+                    :key="`${name}-${index}`"
+                    class="flex min-w-0 items-center gap-1.5 text-sm text-base-content/75"
+                  >
+                    <span class="size-1.5 shrink-0 rounded-full bg-secondary/60" aria-hidden="true"></span>
+                    <span class="min-w-0 flex-1 truncate" :title="name">{{ name }}</span>
+                  </li>
+                  <li v-if="unnamedCompanionsOf(guest) > 0" class="text-sm opacity-60">
+                    {{
+                      unnamedCompanionsOf(guest) === 1
+                        ? '1 acompañante sin nombre registrado'
+                        : `${unnamedCompanionsOf(guest)} acompañantes sin nombre registrado`
+                    }}
+                  </li>
+                </ul>
+              </td>
+            </tr>
+          </template>
         </tbody>
         <tfoot v-if="onQuickAdd" class="sticky bottom-0 z-10 bg-base-100">
           <tr class="border-t border-base-300">
-            <td class="min-w-52">
+            <td></td>
+            <td v-if="isColumnVisible('name')" class="min-w-52">
               <input
                 ref="nameInput"
                 v-model="quick.name"
@@ -253,7 +375,7 @@ watch(
               />
               <p v-if="quickError" class="mt-1 text-xs text-error" role="alert">{{ quickError }}</p>
             </td>
-            <td>
+            <td v-if="isColumnVisible('groupName')">
               <input
                 v-model="quick.groupName"
                 class="input input-sm w-full min-w-28"
@@ -267,7 +389,7 @@ watch(
                 <option v-for="option in GUEST_GROUP_OPTIONS" :key="option" :value="option" />
               </datalist>
             </td>
-            <td>
+            <td v-if="isColumnVisible('relationLabel')">
               <input
                 v-model="quick.relationLabel"
                 class="input input-sm w-full min-w-28"
@@ -281,21 +403,21 @@ watch(
                 <option v-for="option in relationOptions" :key="option" :value="option" />
               </datalist>
             </td>
-            <td>
+            <td v-if="isColumnVisible('invitedBySide')">
               <select v-model="quick.invitedBySide" class="select select-sm w-full min-w-32" aria-label="Por parte de">
                 <option value="">Sin especificar</option>
                 <option value="groom">Novio</option>
                 <option value="bride">Novia</option>
               </select>
             </td>
-            <td>
+            <td v-if="isColumnVisible('rsvp')">
               <select v-model="quick.rsvp" class="select select-sm w-full min-w-32" aria-label="Confirmación">
                 <option value="pending">Pendiente</option>
                 <option value="confirmed">Confirmado</option>
                 <option value="declined">No asiste</option>
               </select>
             </td>
-            <td>
+            <td v-if="isColumnVisible('companions')">
               <input
                 v-model.number="quick.companions"
                 class="input input-sm w-20"
