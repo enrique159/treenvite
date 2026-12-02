@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CalendarDays, CircleHelp, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, UserRound } from '@lucide/vue'
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
@@ -10,6 +11,42 @@ import LogoIso from './LogoIso.vue'
 const auth = useAuthStore()
 const ui = useUiStore()
 const router = useRouter()
+
+const desktopHelpMenu = ref<HTMLDetailsElement | null>(null)
+const mobileHelpMenu = ref<HTMLDetailsElement | null>(null)
+const supportEmail = 'enrique159624873@gmail.com'
+
+function closeDetails(menu: HTMLDetailsElement | null): void {
+  if (menu) menu.open = false
+}
+
+function closeDesktopHelp(): void {
+  closeDetails(desktopHelpMenu.value)
+}
+
+function closeMobileHelp(): void {
+  closeDetails(mobileHelpMenu.value)
+}
+
+function focusHelpSummary(menu: HTMLDetailsElement | null): void {
+  menu?.querySelector('summary')?.focus()
+}
+
+function onDesktopHelpEscape(): void {
+  closeDesktopHelp()
+  focusHelpSummary(desktopHelpMenu.value)
+}
+
+function onMobileHelpEscape(): void {
+  closeMobileHelp()
+  focusHelpSummary(mobileHelpMenu.value)
+}
+
+function closeHelpOnFocusOut(event: FocusEvent): void {
+  const details = event.currentTarget as HTMLDetailsElement | null
+  const next = event.relatedTarget as Node | null
+  if (details && !(next && details.contains(next))) details.open = false
+}
 
 async function logout() {
   await auth.logout()
@@ -74,15 +111,36 @@ async function logout() {
       </RouterLink>
     </nav>
     <div class="mt-auto grid min-w-0 gap-3">
-      <button
-        class="btn btn-ghost text-sm"
-        :class="ui.isSidebarCollapsed ? 'justify-center px-0' : 'justify-start'"
-        aria-label="Ayuda"
-        :title="ui.isSidebarCollapsed ? 'Ayuda' : undefined"
+      <details
+        ref="desktopHelpMenu"
+        class="dropdown dropdown-top w-full"
+        @keydown.escape="onDesktopHelpEscape"
+        @focusout="closeHelpOnFocusOut"
       >
-        <CircleHelp class="size-4 shrink-0" />
-        <span v-if="!ui.isSidebarCollapsed">Ayuda</span>
-      </button>
+        <summary
+          class="btn btn-ghost flex w-full cursor-pointer list-none items-center text-sm"
+          :class="ui.isSidebarCollapsed ? 'justify-center px-0' : 'justify-start'"
+          aria-label="Ayuda"
+          :title="ui.isSidebarCollapsed ? 'Ayuda' : undefined"
+        >
+          <CircleHelp class="size-4 shrink-0" aria-hidden="true" />
+          <span v-if="!ui.isSidebarCollapsed">Ayuda</span>
+        </summary>
+        <ul
+          class="dropdown-content menu z-30 mb-2 w-60 rounded-box border border-base-300 bg-base-100 p-2 shadow-xl"
+          aria-label="Opciones de ayuda"
+        >
+          <li class="menu-title">Ayuda</li>
+          <li><RouterLink to="/ayuda" @click="closeDesktopHelp">Guía rápida</RouterLink></li>
+          <li><RouterLink to="/documentacion/api" @click="closeDesktopHelp">Documentación API</RouterLink></li>
+          <li>
+            <a :href="`mailto:${supportEmail}`" @click="closeDesktopHelp">Contactar soporte</a>
+          </li>
+          <li class="menu-title">Legal</li>
+          <li><RouterLink to="/terminos" @click="closeDesktopHelp">Términos y condiciones</RouterLink></li>
+          <li><RouterLink to="/privacidad" @click="closeDesktopHelp">Aviso de privacidad</RouterLink></li>
+        </ul>
+      </details>
       <div
         class="flex min-w-0 items-center gap-2 border-t border-base-300 pt-4"
         :class="{ 'flex-col': ui.isSidebarCollapsed }"
@@ -135,6 +193,30 @@ async function logout() {
       >
         <KeyRound class="size-5" />
       </RouterLink>
+      <details
+        ref="mobileHelpMenu"
+        class="dropdown dropdown-end"
+        @keydown.escape="onMobileHelpEscape"
+        @focusout="closeHelpOnFocusOut"
+      >
+        <summary class="btn btn-ghost btn-square cursor-pointer list-none" aria-label="Ayuda" title="Ayuda">
+          <CircleHelp class="size-5" aria-hidden="true" />
+        </summary>
+        <ul
+          class="dropdown-content menu z-30 mt-2 w-64 rounded-box border border-base-300 bg-base-100 p-2 text-left shadow-xl"
+          aria-label="Opciones de ayuda"
+        >
+          <li class="menu-title">Ayuda</li>
+          <li><RouterLink to="/ayuda" @click="closeMobileHelp">Guía rápida</RouterLink></li>
+          <li><RouterLink to="/documentacion/api" @click="closeMobileHelp">Documentación API</RouterLink></li>
+          <li>
+            <a :href="`mailto:${supportEmail}`" @click="closeMobileHelp">Contactar soporte</a>
+          </li>
+          <li class="menu-title">Legal</li>
+          <li><RouterLink to="/terminos" @click="closeMobileHelp">Términos y condiciones</RouterLink></li>
+          <li><RouterLink to="/privacidad" @click="closeMobileHelp">Aviso de privacidad</RouterLink></li>
+        </ul>
+      </details>
       <RouterLink to="/account" class="ml-1 max-[360px]:hidden" aria-label="Configuración de cuenta">
         <InitialsAvatar :name="auth.user?.name || 'Treenvite'" :src="auth.user?.avatarUrl" :title="auth.user?.name" />
       </RouterLink>

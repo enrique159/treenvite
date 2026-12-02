@@ -23,7 +23,6 @@ function navigateMobile(href: string): void {
 }
 
 const navigation = [
-  { title: 'Distribución del evento', items: [{ href: '#mesas', label: 'Mesas y asientos', method: 'GET' }] },
   {
     title: 'Primeros pasos',
     items: [
@@ -41,6 +40,10 @@ const navigation = [
       { href: '#consultar-invitado', label: 'Consultar invitado', method: 'GET' },
       { href: '#actualizar-invitado', label: 'Actualizar invitado', method: 'PATCH' },
     ],
+  },
+  {
+    title: 'Distribución del evento',
+    items: [{ href: '#mesas', label: 'Mesas y asientos', method: 'GET' }],
   },
 ]
 

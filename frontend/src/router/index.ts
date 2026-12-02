@@ -28,6 +28,11 @@ const router = createRouter({
       component: () => import('../views/ApiDocumentationView.vue'),
     },
     {
+      path: '/ayuda',
+      name: 'help',
+      component: () => import('../views/HelpView.vue'),
+    },
+    {
       path: '/auth',
       component: () => import('../layouts/AuthLayout.vue'),
       meta: { guestOnly: true },
