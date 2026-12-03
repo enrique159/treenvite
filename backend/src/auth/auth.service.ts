@@ -21,6 +21,7 @@ import {
 import { AuthIdentity } from './entities/auth-identity.entity';
 import { AuthToken } from './entities/auth-token.entity';
 import { RefreshSession } from './entities/refresh-session.entity';
+import { csrfForSession } from './csrf-token';
 
 export interface SessionResult {
   user: User;
@@ -200,12 +201,23 @@ export class AuthService {
   }
 
   async createCsrf(sessionId: string): Promise<string> {
-    const token = randomToken(24);
-    await this.sessions.update(
-      { id: sessionId, revokedAt: IsNull() },
-      { csrfHash: sha256(token) },
+    const session = await this.sessions.findOne({
+      where: {
+        id: sessionId,
+        revokedAt: IsNull(),
+        expiresAt: MoreThan(new Date()),
+      },
+    });
+    if (!session)
+      throw new ApiException(
+        HttpStatus.UNAUTHORIZED,
+        'SESSION_EXPIRED',
+        'La sesión expiró',
+      );
+    return csrfForSession(
+      sessionId,
+      this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
     );
-    return token;
   }
 
   async verifyEmail(dto: TokenDto): Promise<{ message: string }> {

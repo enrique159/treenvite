@@ -19,13 +19,22 @@ import { CsrfGuard } from '../auth/csrf.guard';
 import { CurrentUser } from '../common/current-user.decorator';
 import type { AuthenticatedUser } from '../common/current-user.decorator';
 import { AssignmentDto, ObjectDto, RevisionDto, SpaceDto } from './seating.dto';
+import { SeatingGateway } from './seating.gateway';
 import { SeatingService } from './seating.service';
 
 @ApiTags('Mesas')
 @Controller('events/:eventId/seating')
 @UseGuards(JwtAuthGuard, CsrfGuard)
 export class SeatingController {
-  constructor(private readonly seating: SeatingService) {}
+  constructor(
+    private readonly seating: SeatingService,
+    private readonly gateway: SeatingGateway,
+  ) {}
+
+  private broadcast(event: string, version: number) {
+    // The committed REST mutation must not fail if the ephemeral channel fails.
+    void this.gateway.notifyVersion(event, version).catch(() => undefined);
+  }
   @Get()
   workspace(
     @CurrentUser() user: AuthenticatedUser,
@@ -34,30 +43,41 @@ export class SeatingController {
     return this.seating.workspace(user.id, event);
   }
   @Post('spaces')
-  createSpace(
+  async createSpace(
     @CurrentUser() user: AuthenticatedUser,
     @Param('eventId') event: string,
     @Body() dto: SpaceDto,
   ) {
-    return this.seating.saveSpace(user.id, event, null, dto);
+    const result = await this.seating.saveSpace(user.id, event, null, dto);
+    this.broadcast(event, result.version);
+    return result;
   }
   @Put('spaces/:id')
-  updateSpace(
+  async updateSpace(
     @CurrentUser() user: AuthenticatedUser,
     @Param('eventId') event: string,
     @Param('id') id: string,
     @Body() dto: SpaceDto,
   ) {
-    return this.seating.saveSpace(user.id, event, id, dto);
+    const result = await this.seating.saveSpace(user.id, event, id, dto);
+    this.broadcast(event, result.version);
+    return result;
   }
   @Delete('spaces/:id')
-  removeSpace(
+  async removeSpace(
     @CurrentUser() user: AuthenticatedUser,
     @Param('eventId') event: string,
     @Param('id') id: string,
     @Body() dto: RevisionDto,
   ) {
-    return this.seating.deleteSpace(user.id, event, id, dto.version);
+    const result = await this.seating.deleteSpace(
+      user.id,
+      event,
+      id,
+      dto.version,
+    );
+    this.broadcast(event, result.version);
+    return result;
   }
   @Post('spaces/:id/background')
   @UseInterceptors(
@@ -65,20 +85,22 @@ export class SeatingController {
       limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 1 },
     }),
   )
-  upload(
+  async upload(
     @CurrentUser() user: AuthenticatedUser,
     @Param('eventId') event: string,
     @Param('id') id: string,
     @Body() dto: RevisionDto,
     @UploadedFile() file?: { buffer: Buffer },
   ) {
-    return this.seating.saveImage(
+    const result = await this.seating.saveImage(
       user.id,
       event,
       id,
       dto.version,
       file?.buffer,
     );
+    this.broadcast(event, result.version);
+    return result;
   }
   @Get('spaces/:id/background')
   @Header('Cache-Control', 'private, no-store')
@@ -91,40 +113,65 @@ export class SeatingController {
     return new StreamableFile(image.buffer, { type: image.type });
   }
   @Post('spaces/:spaceId/objects')
-  createObject(
+  async createObject(
     @CurrentUser() user: AuthenticatedUser,
     @Param('eventId') event: string,
     @Param('spaceId') space: string,
     @Body() dto: ObjectDto,
   ) {
-    return this.seating.saveObject(user.id, event, space, null, dto);
+    const result = await this.seating.saveObject(
+      user.id,
+      event,
+      space,
+      null,
+      dto,
+    );
+    this.broadcast(event, result.version);
+    return result;
   }
   @Put('spaces/:spaceId/objects/:id')
-  updateObject(
+  async updateObject(
     @CurrentUser() user: AuthenticatedUser,
     @Param('eventId') event: string,
     @Param('spaceId') space: string,
     @Param('id') id: string,
     @Body() dto: ObjectDto,
   ) {
-    return this.seating.saveObject(user.id, event, space, id, dto);
+    const result = await this.seating.saveObject(
+      user.id,
+      event,
+      space,
+      id,
+      dto,
+    );
+    this.broadcast(event, result.version);
+    return result;
   }
   @Delete('objects/:id')
-  removeObject(
+  async removeObject(
     @CurrentUser() user: AuthenticatedUser,
     @Param('eventId') event: string,
     @Param('id') id: string,
     @Body() dto: RevisionDto,
   ) {
-    return this.seating.deleteObject(user.id, event, id, dto.version);
+    const result = await this.seating.deleteObject(
+      user.id,
+      event,
+      id,
+      dto.version,
+    );
+    this.broadcast(event, result.version);
+    return result;
   }
   @Put('assignments/:guestId')
-  assign(
+  async assign(
     @CurrentUser() user: AuthenticatedUser,
     @Param('eventId') event: string,
     @Param('guestId') id: string,
     @Body() dto: AssignmentDto,
   ) {
-    return this.seating.assign(user.id, event, id, dto);
+    const result = await this.seating.assign(user.id, event, id, dto);
+    this.broadcast(event, result.version);
+    return result;
   }
 }

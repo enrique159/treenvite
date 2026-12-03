@@ -10,6 +10,7 @@ import {
 } from './seating.entities';
 import { SeatingService } from './seating.service';
 import { SeatingController } from './seating.controller';
+import { SeatingGateway } from './seating.gateway';
 
 @Module({
   imports: [
@@ -22,7 +23,7 @@ import { SeatingController } from './seating.controller';
       SeatingSpace,
     ]),
   ],
-  providers: [SeatingService],
+  providers: [SeatingService, SeatingGateway],
   controllers: [SeatingController],
   exports: [SeatingService],
 })

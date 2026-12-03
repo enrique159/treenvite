@@ -19,6 +19,18 @@ export function setCsrfToken(token: string): void {
   csrfToken = token
 }
 
+export function getCsrfToken(): string {
+  return csrfToken
+}
+
+export function apiOrigin(): string {
+  try {
+    return new URL(API_URL, window.location.href).origin
+  } catch {
+    return window.location.origin
+  }
+}
+
 export async function fetchCsrf(): Promise<string> {
   const data = await apiRequest<{ csrfToken: string }>('/auth/csrf', {}, false)
   setCsrfToken(data.csrfToken)
@@ -34,7 +46,7 @@ async function refreshSession(): Promise<boolean> {
   return refreshPromise
 }
 
-async function request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
+async function request(path: string, init: RequestInit = {}, retry = true, retryCsrf = true): Promise<Response> {
   const method = (init.method || 'GET').toUpperCase()
   const headers = new Headers(init.headers)
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
@@ -46,6 +58,18 @@ async function request(path: string, init: RequestInit = {}, retry = true): Prom
     if (await refreshSession()) {
       await fetchCsrf()
       return request(path, init, false)
+    }
+  }
+  // Existing tabs can have an older token after a deployment or session refresh.
+  // Retry only the explicit CSRF rejection, before any mutation was performed.
+  if (response.status === 403 && retryCsrf && !['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const body = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as ApiErrorBody | null
+    if (body?.code === 'INVALID_CSRF_TOKEN') {
+      await fetchCsrf()
+      return request(path, init, retry, false)
     }
   }
   if (!response.ok) {

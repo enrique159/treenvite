@@ -35,10 +35,12 @@ import {
   tableKind,
   type Kind,
   type ObjectInput,
+  type PlanObject,
   type SpaceInput,
   type Space,
   type Workspace,
 } from './model'
+import { useSeatingSocket, type RemoteMove } from './useSeatingSocket'
 
 const p = defineProps<{ event: EventItem }>()
 const root = '/events/' + p.event.id + '/seating'
@@ -50,7 +52,8 @@ const overflow = computed(() =>
       .map((o) => [o.id, Math.max(0, (groups.value?.get(o.id) ?? []).reduce((n, g) => n + g.places, 0) - o.capacity)]),
   ),
 )
-const editable = computed(() => p.event.role === 'owner' || p.event.role === 'editor')
+const accessRevoked = ref(false)
+const editable = computed(() => !accessRevoked.value && (p.event.role === 'owner' || p.event.role === 'editor'))
 const data = shallowRef<Workspace>(),
   spaceId = ref(''),
   itemId = ref('')
@@ -91,7 +94,84 @@ interface Change {
   after?: () => void
 }
 const pending = shallowRef<Change>()
-const savingDisabled = computed(() => busy.value || !!pending.value)
+interface ObjectChange extends Change {
+  id: string
+  input: ObjectInput
+  conflict?: boolean
+}
+const serverData = shallowRef<Workspace>()
+const objectQueue = shallowRef<ObjectChange[]>([])
+const objectRunning = ref(false)
+const gestureActive = ref(false)
+const syncing = computed(() => new Set(objectQueue.value.map((change) => change.id)))
+const canvasEditable = computed(() => editable.value && !busy.value && !pending.value)
+const savingDisabled = computed(() => busy.value || gestureActive.value || !!pending.value || syncing.value.size > 0)
+let snapshotVersion = 0
+let refreshNeeded = false
+let refreshGeneration = 0
+let remoteRefreshInFlight = false
+const remoteVersions = new Set<number>()
+const ownVersions = new Set<number>()
+// Movimiento remoto de otras personas (fantasmas) y presencia. Si el socket
+// falla, el REST optimista sigue funcionando sin cambios visibles.
+const ghosts = ref(new Map<string, RemoteMove>())
+const editors = ref(0)
+const ghostTimers = new Map<string, number>()
+const visibleGhosts = computed(() =>
+  [...ghosts.value.values()].filter((g) => g.spaceId === spaceId.value && !syncing.value.has(g.id)),
+)
+const { emitMoving } = useSeatingSocket(p.event.id, {
+  version: (v) => {
+    if (v > snapshotVersion && !ownVersions.has(v)) remoteVersions.add(v)
+    requestRemoteRefresh()
+  },
+  move: (m) => {
+    ghosts.value.set(m.id, m)
+    window.clearTimeout(ghostTimers.get(m.id))
+    ghostTimers.set(
+      m.id,
+      window.setTimeout(() => {
+        ghosts.value.delete(m.id)
+        ghostTimers.delete(m.id)
+      }, 2500),
+    )
+  },
+  presence: (n) => {
+    editors.value = n
+  },
+  disconnected: () => {
+    editors.value = 0
+    ghosts.value.clear()
+    for (const timer of ghostTimers.values()) window.clearTimeout(timer)
+    ghostTimers.clear()
+  },
+  reconnected: () => {
+    invalidateRefresh()
+    requestRemoteRefresh()
+  },
+  accessRevoked: () => {
+    accessRevoked.value = true
+    editors.value = 0
+    ghosts.value.clear()
+    error.value = 'Ya no tienes acceso a este plano.'
+  },
+})
+function onMoving(o: PlanObject) {
+  if (!editable.value) return
+  emitMoving({
+    spaceId: spaceId.value,
+    id: o.id,
+    x: o.x,
+    y: o.y,
+    rotation: o.rotation,
+    width: o.width,
+    height: o.height,
+  })
+}
+function onGestureEnd() {
+  gestureActive.value = false
+  requestRemoteRefresh()
+}
 const affected = computed(() => {
   const tableIds = new Set(deletion.value === 'space' ? objects.value.map((o) => o.id) : [itemId.value])
   const ids = new Set(data.value?.assignments.filter((a) => tableIds.has(a.tableId)).map((a) => a.guestId))
@@ -163,14 +243,71 @@ function handleEscape(event: KeyboardEvent) {
   }
 }
 onMounted(() => window.addEventListener('keydown', handleEscape))
-onBeforeUnmount(() => window.removeEventListener('keydown', handleEscape))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleEscape)
+  for (const timer of ghostTimers.values()) window.clearTimeout(timer)
+  ghostTimers.clear()
+})
 async function refresh() {
+  const generation = refreshGeneration
   const saved = await apiRequest<Workspace>(root)
-  data.value = saved
+  // A gesture retains the version and object it began with. Applying a remote
+  // snapshot before it finishes could overwrite another editor's properties.
+  if (gestureActive.value) {
+    invalidateRefresh()
+    return
+  }
+  // A GET that started before a PUT must never replace its newer result.
+  if (serverData.value && saved.version < serverData.value.version) {
+    invalidateRefresh()
+    throw new Error('No pudimos actualizar el plano. Inténtalo de nuevo.')
+  }
+  serverData.value = saved
+  snapshotVersion = saved.version
+  refreshNeeded = generation !== refreshGeneration
+  for (const version of remoteVersions) if (version <= saved.version) remoteVersions.delete(version)
+  for (const version of ownVersions) if (version <= saved.version) ownVersions.delete(version)
+  applyOptimistic()
   if (!saved.spaces.some((s) => s.id === spaceId.value)) selectSpace(saved.spaces[0]?.id ?? '')
   else if (itemId.value && !saved.objects.some((o) => o.id === itemId.value)) closePanel()
 }
+function invalidateRefresh() {
+  refreshNeeded = true
+  refreshGeneration++
+}
+function applyOptimistic() {
+  if (!serverData.value) return
+  let objects = serverData.value.objects
+  for (const action of objectQueue.value) {
+    // A conflict displays the server version until the user chooses to retry.
+    if (action.conflict) continue
+    objects = objects.map((o) => (o.id === action.id ? { ...o, ...action.input } : o))
+  }
+  data.value = { ...serverData.value, objects }
+}
+function requestRemoteRefresh() {
+  if (
+    !serverData.value ||
+    busy.value ||
+    gestureActive.value ||
+    objectQueue.value.length ||
+    pending.value ||
+    remoteRefreshInFlight
+  )
+    return
+  if (!refreshNeeded && remoteVersions.size === 0) return
+  remoteRefreshInFlight = true
+  void refresh()
+    .catch((e: unknown) => {
+      error.value = message(e)
+    })
+    .finally(() => {
+      remoteRefreshInFlight = false
+      if (!error.value && (refreshNeeded || remoteVersions.size)) requestRemoteRefresh()
+    })
+}
 function message(e: unknown) {
+  if (e instanceof TypeError) return 'No se pudo conectar. Comprueba tu conexión.'
   return e instanceof Error ? e.message : 'No pudimos completar la solicitud.'
 }
 async function load() {
@@ -179,6 +316,8 @@ async function load() {
     await refresh()
   } catch (e) {
     error.value = message(e)
+  } finally {
+    requestRemoteRefresh()
   }
 }
 onMounted(load)
@@ -209,7 +348,7 @@ watch([() => space.value?.id, () => space.value?.imageKey, imageAttempt], async 
   }
 })
 async function change(action: Change) {
-  if (busy.value || !data.value || !editable.value) return
+  if (busy.value || gestureActive.value || syncing.value.size > 0 || !data.value || !editable.value) return
   busy.value = true
   error.value = ''
   status.value = 'Guardando…'
@@ -256,11 +395,31 @@ async function change(action: Change) {
     }
   } finally {
     busy.value = false
+    requestRemoteRefresh()
   }
 }
 function discardPending() {
+  if (pending.value && objectQueue.value[0] === pending.value) {
+    objectQueue.value = objectQueue.value.slice(1)
+    applyOptimistic()
+  }
   pending.value = undefined
   error.value = ''
+  status.value = objectQueue.value.length ? 'Sincronizando…' : ''
+  void runObjectQueue()
+  requestRemoteRefresh()
+}
+function retryPending() {
+  const action = pending.value
+  if (!action) return
+  if (objectQueue.value[0] === action) {
+    const objectAction = objectQueue.value[0]!
+    objectAction.conflict = false
+    pending.value = undefined
+    error.value = ''
+    applyOptimistic()
+    void runObjectQueue()
+  } else void change(action)
 }
 function saveSpace(input: SpaceInput) {
   const creating = panel.value === 'new'
@@ -272,29 +431,88 @@ function saveSpace(input: SpaceInput) {
     select: 'space',
   })
 }
+function objectSummary(input: ObjectInput) {
+  return (
+    'Guardar ' +
+    input.name +
+    ' en (' +
+    input.x +
+    ', ' +
+    input.y +
+    ') m, ' +
+    input.width +
+    ' × ' +
+    input.height +
+    ' m, ' +
+    input.rotation +
+    '°, ' +
+    input.capacity +
+    ' plazas'
+  )
+}
 function saveObject(input: ObjectInput) {
-  if (!item.value) return
-  void change({
-    method: 'PUT',
-    path: '/spaces/' + spaceId.value + '/objects/' + item.value.id,
-    body: { ...input },
-    summary:
-      'Guardar ' +
-      input.name +
-      ' en (' +
-      input.x +
-      ', ' +
-      input.y +
-      ') m, ' +
-      input.width +
-      ' × ' +
-      input.height +
-      ' m, ' +
-      input.rotation +
-      '°, ' +
-      input.capacity +
-      ' plazas',
-  })
+  const current = item.value
+  if (!current || !data.value || !canvasEditable.value) return
+  const id = current.id
+  const path = '/spaces/' + spaceId.value + '/objects/' + id
+  const summary = objectSummary(input)
+  const action: ObjectChange = { id, input: { ...input }, method: 'PUT', path, summary }
+  objectQueue.value = [...objectQueue.value, action]
+  applyOptimistic()
+  status.value = 'Sincronizando…'
+  error.value = ''
+  void runObjectQueue()
+}
+async function runObjectQueue() {
+  if (objectRunning.value || pending.value || busy.value) return
+  const action = objectQueue.value[0]
+  if (!action || !serverData.value) {
+    requestRemoteRefresh()
+    return
+  }
+  objectRunning.value = true
+  status.value = 'Sincronizando…'
+  try {
+    const version = serverData.value.version
+    const result = await apiRequest<{ version: number }>(root + action.path, {
+      method: 'PUT',
+      body: JSON.stringify({ ...action.input, version }),
+    })
+    ownVersions.add(result.version)
+    if (ownVersions.size > 256) ownVersions.delete(ownVersions.values().next().value!)
+    remoteVersions.delete(result.version)
+    if (result.version > version + 1) invalidateRefresh()
+    if (serverData.value && result.version >= serverData.value.version) {
+      serverData.value = {
+        ...serverData.value,
+        version: result.version,
+        objects: serverData.value.objects.map((o) => (o.id === action.id ? { ...o, ...action.input } : o)),
+      }
+    }
+    objectQueue.value = objectQueue.value.slice(1)
+    applyOptimistic()
+  } catch (e) {
+    // Keep the failed operation and all later edits until the user decides.
+    pending.value = action
+    status.value = 'Cambio pendiente'
+    if (e instanceof ApiError && e.body.code === 'SEATING_VERSION_CONFLICT') {
+      action.conflict = true
+      applyOptimistic()
+      try {
+        await refresh()
+      } catch {
+        invalidateRefresh()
+      }
+    } else if (!(e instanceof ApiError) || e.status >= 500) invalidateRefresh()
+    error.value = message(e)
+  } finally {
+    objectRunning.value = false
+    if (!pending.value && objectQueue.value.length) void runObjectQueue()
+    else if (!pending.value) {
+      status.value = 'Guardado'
+      requestRemoteRefresh()
+    }
+  }
 }
 function add(kind: Kind) {
   if (!space.value) return
@@ -382,9 +600,13 @@ watch(status, (value, _, cleanup) => {
       :overflow="overflow"
       :image="image"
       :selected="itemId"
-      :editable="editable && !savingDisabled"
+      :editable="canvasEditable"
       :grid="grid"
+      :ghosts="visibleGhosts"
       @pick="pick"
+      @moving="onMoving"
+      @gesture-start="gestureActive = true"
+      @gesture-end="onGestureEnd"
       @clear="closePanel()"
       @change="
         (o) => {
@@ -670,7 +892,7 @@ watch(status, (value, _, cleanup) => {
       </div>
       <div v-if="pending" class="alert alert-warning pointer-events-auto flex flex-wrap">
         <span>Cambio pendiente: {{ pending.summary }}.</span
-        ><button class="btn btn-sm" :disabled="busy" @click="change(pending)">Reintentar cambio</button
+        ><button class="btn btn-sm" :disabled="busy || objectRunning" @click="retryPending">Reintentar cambio</button
         ><button class="btn btn-sm btn-ghost" @click="discardPending">Descartar</button>
       </div>
       <p
@@ -679,6 +901,9 @@ watch(status, (value, _, cleanup) => {
         class="justify-self-center rounded-full bg-base-100 px-3 py-1 text-xs shadow-sm empty:hidden"
       >
         {{ status }}
+      </p>
+      <p v-if="editors > 1" class="justify-self-center rounded-full bg-base-100 px-3 py-1 text-xs shadow-sm">
+        Hay más personas editando este plano
       </p>
     </div>
     <ConfirmDialog

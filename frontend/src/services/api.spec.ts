@@ -42,4 +42,19 @@ describe('apiRequest', () => {
     })
     expect(fetchMock).toHaveBeenCalledTimes(4)
   })
+
+  it('retries a CSRF rejection once with a fresh token', async () => {
+    setCsrfToken('old')
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'INVALID_CSRF_TOKEN', message: 'expiró' }), { status: 403 }),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ csrfToken: 'new' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(apiRequest('/events', { method: 'POST', body: '{}' })).resolves.toEqual({ ok: true })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(new Headers((fetchMock.mock.calls[2]?.[1] as RequestInit).headers).get('X-CSRF-Token')).toBe('new')
+  })
 })

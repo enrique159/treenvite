@@ -4,7 +4,10 @@ import { ObjectDto } from '../src/seating/seating.dto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
+import { JwtService } from '@nestjs/jwt';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import cookieParser from 'cookie-parser';
+import { randomBytes } from 'crypto';
 import request from 'supertest';
 import type { Repository } from 'typeorm';
 import { AppModule } from '../src/app.module';
@@ -29,6 +32,7 @@ import { GuestsService } from '../src/guests/guests.service';
 import { IntegrationsModule } from '../src/integrations/integrations.module';
 import { EventMember } from '../src/members/entities/event-member.entity';
 import { User } from '../src/users/entities/user.entity';
+import { RefreshSession } from '../src/auth/entities/refresh-session.entity';
 
 jest.setTimeout(30_000);
 
@@ -47,6 +51,7 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       imports: [AppModule],
     }).compile();
     app = module.createNestApplication();
+    app.use(cookieParser());
     app.setGlobalPrefix('api/v1');
     app.useGlobalPipes(
       new ValidationPipe({
@@ -70,6 +75,77 @@ describeWithDatabase('Treenvite API (e2e)', () => {
           expect.objectContaining({ status: 'ok', service: 'treenvite-api' }),
         );
       });
+  });
+
+  it('permite guardar desde dos pestañas con tokens CSRF de la misma sesión', async () => {
+    const users = app.get<Repository<User>>(getRepositoryToken(User));
+    const sessions = app.get<Repository<RefreshSession>>(
+      getRepositoryToken(RefreshSession),
+    );
+    const eventRows = app.get<Repository<Event>>(getRepositoryToken(Event));
+    const owner = await users.save({
+      name: 'CSRF E2E',
+      email: `csrf-${Date.now()}@example.com`,
+    });
+    const event = await app.get(EventsService).create(owner.id, {
+      name: 'CSRF E2E',
+      type: 'Cena',
+      startsAt: '2027-04-12T18:00:00Z',
+      location: 'Salón',
+      organizadores: ['Equipo'],
+    });
+    try {
+      const session = await sessions.save({
+        userId: owner.id,
+        tokenHash: randomBytes(32).toString('hex'),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null,
+        csrfHash: null,
+      });
+      const token = await app
+        .get(JwtService)
+        .signAsync(
+          { sub: owner.id, email: owner.email, sid: session.id },
+          { secret: process.env.JWT_ACCESS_SECRET!, expiresIn: '1m' },
+        );
+      const cookie = `tv_access=${token}`;
+      const first = await request(app.getHttpServer())
+        .get('/api/v1/auth/csrf')
+        .set('Cookie', cookie)
+        .expect(200);
+      const second = await request(app.getHttpServer())
+        .get('/api/v1/auth/csrf')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(first.headers['cache-control']).toContain('no-store');
+      expect(first.body.csrfToken).toBe(second.body.csrfToken);
+      const space = {
+        name: 'Salón',
+        width: 10,
+        height: 10,
+        background: { x: 0, y: 0, scale: 1, opacity: 50, locked: true },
+      };
+      await request(app.getHttpServer())
+        .post(`/api/v1/events/${event.id}/seating/spaces`)
+        .set('Cookie', cookie)
+        .set('X-CSRF-Token', first.body.csrfToken)
+        .send({ ...space, version: 0 })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(`/api/v1/events/${event.id}/seating/spaces`)
+        .set('Cookie', cookie)
+        .set('X-CSRF-Token', second.body.csrfToken)
+        .send({ ...space, name: 'Patio', version: 1 })
+        .expect(201);
+      await sessions.update(session.id, { revokedAt: new Date() });
+      await request(app.getHttpServer())
+        .get('/api/v1/auth/csrf')
+        .set('Cookie', cookie)
+        .expect(401);
+    } finally {
+      await eventRows.delete(event.id);
+      await users.delete(owner.id);
+    }
   });
 
   it('persists guest avatars and keeps tree positions separate from guest edits', async () => {

@@ -20,6 +20,6 @@ import { JwtStrategy } from './jwt.strategy';
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy, JwtAuthGuard, CsrfGuard],
-  exports: [JwtAuthGuard, CsrfGuard, TypeOrmModule],
+  exports: [JwtAuthGuard, CsrfGuard, JwtModule, TypeOrmModule],
 })
 export class AuthModule {}

@@ -4,6 +4,7 @@ import { VueFlow, setupVueFlow } from '@xyflow/vue'
 import '@xyflow/vue/style.css'
 import PlanScene from './PlanScene.vue'
 import { symmetric, type Space, type PlanObject, type Assignment } from './model'
+import type { RemoteMove } from './useSeatingSocket'
 const p = defineProps<{
   space: Space
   objects: PlanObject[]
@@ -13,8 +14,16 @@ const p = defineProps<{
   selected: string
   editable: boolean
   grid: boolean
+  ghosts?: RemoteMove[]
 }>()
-const emit = defineEmits<{ pick: [id: string]; change: [item: PlanObject]; clear: [] }>()
+const emit = defineEmits<{
+  pick: [id: string]
+  change: [item: PlanObject]
+  moving: [item: PlanObject]
+  gestureStart: []
+  gestureEnd: []
+  clear: []
+}>()
 const svg = ref<SVGSVGElement>()
 const pixelsPerMeter = 40
 const flow = setupVueFlow()
@@ -75,9 +84,11 @@ function begin(e: PointerEvent, id: string, mode: 'move' | 'rotate' | 'resize') 
   if (!p.editable || !item) return
   const matrix = svg.value?.getScreenCTM()?.inverse()
   if (!matrix) return
+  e.preventDefault()
   const start = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix)
   gesture = { id: e.pointerId, start, matrix, mode, item }
   svg.value?.setPointerCapture(e.pointerId)
+  emit('gestureStart')
 }
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 function move(e: PointerEvent) {
@@ -102,6 +113,7 @@ function move(e: PointerEvent) {
       : clamp(snap(item.height + 2 * (-dx * Math.sin(angle) + dy * Math.cos(angle))), 0.25, 500)
   }
   preview.value = value
+  emit('moving', value)
 }
 function finish(e: PointerEvent, save: boolean) {
   if (gesture?.id !== e.pointerId) return
@@ -109,6 +121,7 @@ function finish(e: PointerEvent, save: boolean) {
   gesture = undefined
   preview.value = undefined
   if (save && value) emit('change', value)
+  emit('gestureEnd')
 }
 </script>
 <template>
@@ -135,7 +148,7 @@ function finish(e: PointerEvent, save: boolean) {
           :width="roomBounds.width"
           :height="roomBounds.height"
           :viewBox="[0, 0, space.width, space.height].join(' ')"
-          class="pointer-events-none absolute left-0 top-0 block overflow-hidden"
+          class="pointer-events-none absolute left-0 top-0 block select-none overflow-hidden"
           role="img"
           :aria-label="'Plano de ' + space.name"
           @pointermove="move"
@@ -155,6 +168,26 @@ function finish(e: PointerEvent, save: boolean) {
             @drag="begin"
             @pick="emit('pick', $event)"
           />
+          <g
+            v-for="ghost in ghosts ?? []"
+            :key="ghost.id"
+            :transform="'translate(' + ghost.x + ' ' + ghost.y + ') rotate(' + ghost.rotation + ')'"
+            pointer-events="none"
+            opacity="0.6"
+            aria-hidden="true"
+          >
+            <rect
+              :x="-ghost.width / 2"
+              :y="-ghost.height / 2"
+              :width="ghost.width"
+              :height="ghost.height"
+              rx="0.06"
+              fill="none"
+              stroke="#b64e32"
+              stroke-width="0.06"
+              stroke-dasharray="0.16 0.1"
+            />
+          </g>
         </svg> </template
     ></VueFlow>
   </div>

@@ -1,16 +1,17 @@
 import { ExecutionContext } from '@nestjs/common';
 import { CsrfGuard } from './csrf.guard';
-import { sha256 } from '../common/hash.util';
+import { csrfForSession } from './csrf-token';
 
 describe('CsrfGuard', () => {
+  const secret = 'test-secret-that-is-long-enough-for-csrf';
   const getOne = jest.fn();
   const queryBuilder = {
-    addSelect: jest.fn().mockReturnThis(),
     where: jest.fn().mockReturnThis(),
     andWhere: jest.fn().mockReturnThis(),
     getOne,
   };
   const repository = { createQueryBuilder: jest.fn(() => queryBuilder) };
+  const config = { getOrThrow: () => secret };
   const context = (token?: string) =>
     ({
       switchToHttp: () => ({
@@ -23,24 +24,29 @@ describe('CsrfGuard', () => {
       }),
     }) as ExecutionContext;
 
-  beforeEach(() => jest.clearAllMocks());
-
-  it('accepts a token linked to the authenticated session', async () => {
-    getOne.mockResolvedValue({ csrfHash: sha256('valid-token') });
-    const guard = new CsrfGuard(repository as never);
-
-    await expect(guard.canActivate(context('valid-token'))).resolves.toBe(true);
-    expect(queryBuilder.where).toHaveBeenCalledWith('session.id = :id', {
-      id: 'session-1',
-    });
+  beforeEach(() => {
+    jest.clearAllMocks();
+    getOne.mockResolvedValue({ id: 'session-1' });
   });
 
-  it('rejects a missing or mismatched token', async () => {
-    getOne.mockResolvedValue({ csrfHash: sha256('valid-token') });
-    const guard = new CsrfGuard(repository as never);
+  it('accepts the stable token in both tabs of a session', async () => {
+    const guard = new CsrfGuard(repository as never, config as never);
+    const first = csrfForSession('session-1', secret);
+    const second = csrfForSession('session-1', secret);
+    expect(first).toBe(second);
+    await expect(guard.canActivate(context(first))).resolves.toBe(true);
+    await expect(guard.canActivate(context(second))).resolves.toBe(true);
+    expect(csrfForSession('session-2', secret)).not.toBe(first);
+  });
 
+  it('rejects an invalid token or a revoked session', async () => {
+    const guard = new CsrfGuard(repository as never, config as never);
+    await expect(guard.canActivate(context('wrong'))).rejects.toMatchObject({
+      response: expect.objectContaining({ code: 'INVALID_CSRF_TOKEN' }),
+    });
+    getOne.mockResolvedValue(null);
     await expect(
-      guard.canActivate(context('wrong-token')),
+      guard.canActivate(context(csrfForSession('session-1', secret))),
     ).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'INVALID_CSRF_TOKEN' }),
     });

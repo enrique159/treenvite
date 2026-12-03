@@ -1,10 +1,12 @@
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { IoAdapter } from '@nestjs/platform-socket.io';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
+import { Server, ServerOptions } from 'socket.io';
 import { AppModule } from './app.module';
 import { ApiExceptionFilter } from './common/api-exception.filter';
 
@@ -22,6 +24,24 @@ async function bootstrap() {
   );
 
   app.setGlobalPrefix('api/v1');
+  // Los sockets del plano comparten el CORS de la API: solo los origenes del
+  // frontend pueden negociar con credenciales (cookies HttpOnly).
+  app.useWebSocketAdapter(
+    new (class extends IoAdapter {
+      override createIOServer(
+        port: number | undefined,
+        options?: ServerOptions,
+      ) {
+        const base: Partial<ServerOptions> = { ...options };
+        base.cors = { origin: frontendOrigins, credentials: true };
+        // El adaptador anida su propia copia de socket.io y su retorno se
+        // resuelve como `any`: lo acotamos al tipo `Server` del API publica.
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+        const server: Server = super.createIOServer(port, base);
+        return server;
+      }
+    })(app),
+  );
   const apiHeaders = helmet();
   const documentationHeaders = helmet({ contentSecurityPolicy: false });
   app.use((request: Request, response: Response, next: NextFunction) => {

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Post,
   Req,
   Res,
@@ -83,6 +84,7 @@ export class AuthController {
   }
 
   @Get('csrf')
+  @Header('Cache-Control', 'private, no-store')
   @UseGuards(JwtAuthGuard)
   async csrf(@CurrentUser() user: AuthenticatedUser) {
     return { csrfToken: await this.auth.createCsrf(user.sessionId) };
