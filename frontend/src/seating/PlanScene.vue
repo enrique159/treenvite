@@ -11,7 +11,11 @@ const p = defineProps<{
   selected?: string
   editable?: boolean
 }>()
-defineEmits<{ drag: [event: PointerEvent, id: string, mode: 'move' | 'rotate' | 'resize']; pick: [id: string] }>()
+defineEmits<{
+  drag: [event: PointerEvent, id: string, mode: 'move' | 'rotate' | 'resize']
+  pick: [id: string]
+  menu: [event: MouseEvent, id: string]
+}>()
 const ordered = computed(() => [...p.objects].sort((a, b) => Number(b.kind === 'zone') - Number(a.kind === 'zone')))
 const labels = computed(() => new Map(p.objects.map((item) => [item.id, tableLabel(item, p.overflow[item.id])])))
 const numbered = computed(() => new Set(p.assignments.map((a) => a.tableId + '/' + a.seat)))
@@ -54,6 +58,7 @@ const palette = {
     :style="{ cursor: editable ? 'move' : 'pointer' }"
     @pointerdown.stop="$emit('drag', $event, item.id, 'move')"
     @click.stop="$emit('pick', item.id)"
+    @contextmenu.stop.prevent="$emit('menu', $event, item.id)"
   >
     <title>{{ item.name }}{{ tableKind(item.kind) ? ' · ' + item.capacity + ' plazas' : '' }}</title>
     <ellipse
@@ -77,7 +82,12 @@ const palette = {
       :stroke-dasharray="item.kind === 'zone' ? '.16 .09' : undefined"
       stroke-width=".035"
     />
-    <g v-for="seat in seatLayout(item)" :key="seat.number" :transform="'translate(' + seat.x + ' ' + seat.y + ')'">
+    <g
+      v-if="space.showSeats !== false"
+      v-for="seat in seatLayout(item)"
+      :key="seat.number"
+      :transform="'translate(' + seat.x + ' ' + seat.y + ')'"
+    >
       <circle
         :r="seat.radius"
         :fill="numbered.has(item.id + '/' + seat.number) ? '#345a50' : '#fffaf1'"

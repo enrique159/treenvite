@@ -14,7 +14,15 @@ watch(
   () => p.space?.id,
   () => {
     const s = p.space
-    form.value = s ? { name: s.name, width: s.width, height: s.height, background: { ...s.background } } : newSpace()
+    form.value = s
+      ? {
+          name: s.name,
+          width: s.width,
+          height: s.height,
+          showSeats: s.showSeats ?? true,
+          background: { ...s.background },
+        }
+      : newSpace()
   },
   { immediate: true },
 )
@@ -51,6 +59,10 @@ watch(
           step=".01"
       /></label>
     </div>
+    <label class="flex items-center gap-2 text-sm"
+      ><input type="checkbox" v-model="form.showSeats" class="checkbox checkbox-sm" />Mostrar sillas de las
+      mesas</label
+    >
     <template v-if="space">
       <label class="grid gap-1 text-sm"
         >Imagen de fondo <span class="text-xs">PNG, JPEG o WebP · máximo 3 MB</span

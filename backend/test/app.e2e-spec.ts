@@ -123,6 +123,7 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         name: 'Salón',
         width: 10,
         height: 10,
+        showSeats: true,
         background: { x: 0, y: 0, scale: 1, opacity: 50, locked: true },
       };
       await request(app.getHttpServer())
@@ -556,6 +557,7 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         name: 'Salón',
         width: 10,
         height: 12,
+        showSeats: true,
         background: { x: 0, y: 0, scale: 1, locked: true, opacity: 55 },
       };
       const room = await seating.saveSpace(who, id, null, {

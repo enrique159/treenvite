@@ -12,6 +12,7 @@ export interface Space {
   name: string
   width: number
   height: number
+  showSeats: boolean
   background: Background
   imageKey: string | null
 }
@@ -28,7 +29,7 @@ export interface PlanObject {
   rotation: number
   capacity: number
 }
-export type SpaceInput = Pick<Space, 'name' | 'width' | 'height' | 'background'>
+export type SpaceInput = Pick<Space, 'name' | 'width' | 'height' | 'showSeats' | 'background'>
 export type ObjectInput = Omit<PlanObject, 'spaceId' | 'id'>
 export interface Assignment {
   guestId: string
@@ -69,6 +70,7 @@ export const newSpace = (): SpaceInput => ({
   name: 'Salón principal',
   width: 20,
   height: 14,
+  showSeats: true,
   background: { x: 0, y: 0, scale: 1, opacity: 50, locked: true },
 })
 export function objectInput(item: PlanObject): ObjectInput {

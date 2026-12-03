@@ -23,6 +23,8 @@ const emit = defineEmits<{
   gestureStart: []
   gestureEnd: []
   clear: []
+  objectMenu: [event: MouseEvent, id: string]
+  canvasMenu: [event: MouseEvent, at: { x: number; y: number }]
 }>()
 const svg = ref<SVGSVGElement>()
 const pixelsPerMeter = 40
@@ -115,6 +117,10 @@ function move(e: PointerEvent) {
   preview.value = value
   emit('moving', value)
 }
+function onCanvasMenu(e: MouseEvent) {
+  const pt = flow.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+  emit('canvasMenu', e, { x: pt.x / pixelsPerMeter, y: pt.y / pixelsPerMeter })
+}
 function finish(e: PointerEvent, save: boolean) {
   if (gesture?.id !== e.pointerId) return
   const value = preview.value
@@ -125,7 +131,7 @@ function finish(e: PointerEvent, save: boolean) {
 }
 </script>
 <template>
-  <div ref="container" class="absolute inset-0 overflow-hidden bg-base-200">
+  <div ref="container" class="absolute inset-0 overflow-hidden bg-base-200" @contextmenu.prevent="onCanvasMenu">
     <VueFlow
       :nodes="[]"
       :edges="[]"
@@ -167,6 +173,7 @@ function finish(e: PointerEvent, save: boolean) {
             :selected="selected"
             @drag="begin"
             @pick="emit('pick', $event)"
+            @menu="(e, id) => emit('objectMenu', e, id)"
           />
           <g
             v-for="ghost in ghosts ?? []"

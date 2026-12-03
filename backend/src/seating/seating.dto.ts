@@ -48,6 +48,7 @@ export class SpaceDto extends RevisionDto {
   name: string;
   @IsNumber() @Min(2) @Max(500) width: number;
   @IsNumber() @Min(2) @Max(500) height: number;
+  @IsBoolean() showSeats: boolean;
   @IsDefined()
   @IsObject()
   @ValidateNested()

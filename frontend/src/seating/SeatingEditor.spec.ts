@@ -3,6 +3,7 @@ import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SeatingEditor from './SeatingEditor.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import type { EventItem } from '../types'
 import type { Workspace } from './model'
 import type { PresenceInfo } from './presence'
@@ -65,6 +66,7 @@ const workspace = (version = 3): Workspace => ({
       name: 'Salon',
       width: 20,
       height: 14,
+      showSeats: true,
       background: { x: 0, y: 0, scale: 1, opacity: 50, locked: true },
       imageKey: null,
     },
@@ -90,9 +92,39 @@ const workspace = (version = 3): Workspace => ({
 
 const PlanCanvasStub = defineComponent({
   props: { objects: { type: Array, default: () => [] }, ghosts: { type: Array, default: () => [] }, editable: Boolean },
-  emits: ['change', 'pick', 'moving', 'gestureStart', 'gestureEnd', 'clear'],
+  emits: ['change', 'pick', 'moving', 'gestureStart', 'gestureEnd', 'clear', 'objectMenu', 'canvasMenu'],
   template: `<div data-testid="objects">{{ JSON.stringify(objects.map((o) => [o.id, o.x, o.y])) }}</div>`,
+  methods: {
+    revealItem() {},
+    fit() {},
+    zoomIn() {},
+    zoomOut() {},
+  },
 })
+
+function rightClickObject(wrapper: ReturnType<typeof mountEditor>, id = 'mesa-1') {
+  wrapper
+    .findComponent(PlanCanvasStub)
+    .vm.$emit(
+      'objectMenu',
+      new MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 120 }),
+      id,
+    )
+}
+
+function rightClickCanvas(wrapper: ReturnType<typeof mountEditor>, at = { x: 9, y: 7 }) {
+  wrapper
+    .findComponent(PlanCanvasStub)
+    .vm.$emit(
+      'canvasMenu',
+      new MouseEvent('contextmenu', { bubbles: true, clientX: 100, clientY: 120 }),
+      at,
+    )
+}
+
+function menuItem(wrapper: ReturnType<typeof mountEditor>, label: string) {
+  return wrapper.findAll('[role="menuitem"]').find((button) => button.text().includes(label))
+}
 
 function mountEditor() {
   return mount(SeatingEditor, {
@@ -363,6 +395,134 @@ describe('SeatingEditor edicion silenciosa', () => {
     await vi.advanceTimersByTimeAsync(2500)
     await nextTick()
     expect(wrapper.findComponent(PlanCanvasStub).props('ghosts')).toHaveLength(0)
+    wrapper.unmount()
+  })
+})
+
+describe('SeatingEditor menú contextual', () => {
+  it('abre el menú del objeto y muestra sus propiedades', async () => {
+    vi.mocked(apiRequest).mockImplementation((path: string) =>
+      path === '/events/evento-1/seating' ? Promise.resolve(workspace()) : Promise.reject(new Error('inesperado')),
+    )
+    const wrapper = mountEditor()
+    await flushPromises()
+    rightClickObject(wrapper)
+    await nextTick()
+    expect(wrapper.find('[role="menu"]').attributes('aria-label')).toContain('Mesa 1')
+    await menuItem(wrapper, 'Propiedades')!.trigger('click')
+    await nextTick()
+    expect(wrapper.find('#seating-panel-title').text()).toBe('Mesa 1')
+    wrapper.unmount()
+  })
+
+  it('pide confirmación al eliminar desde el menú', async () => {
+    vi.mocked(apiRequest).mockImplementation((path: string) =>
+      path === '/events/evento-1/seating' ? Promise.resolve(workspace()) : Promise.reject(new Error('inesperado')),
+    )
+    const wrapper = mountEditor()
+    await flushPromises()
+    rightClickObject(wrapper)
+    await nextTick()
+    await menuItem(wrapper, 'Eliminar')!.trigger('click')
+    await nextTick()
+    expect(wrapper.findComponent(ConfirmDialog).props('open')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('copia con click derecho y pega en el punto del lienzo', async () => {
+    vi.mocked(apiRequest).mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/events/evento-1/seating') return Promise.resolve(workspace())
+      if (init?.method === 'POST') return Promise.resolve({ id: 'mesa-2', version: 4 })
+      return Promise.reject(new Error('inesperado'))
+    })
+    const wrapper = mountEditor()
+    await flushPromises()
+    rightClickObject(wrapper)
+    await nextTick()
+    await menuItem(wrapper, 'Copiar')!.trigger('click')
+    await nextTick()
+    expect(wrapper.text()).toContain('Elemento copiado')
+    rightClickCanvas(wrapper, { x: 9, y: 7 })
+    await nextTick()
+    await menuItem(wrapper, 'Pegar Mesa 1')!.trigger('click')
+    await flushPromises()
+    const post = vi
+      .mocked(apiRequest)
+      .mock.calls.find(([path, init]) => path.endsWith('/spaces/espacio-1/objects') && init?.method === 'POST')
+    expect(post).toBeDefined()
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ name: 'Mesa 1 (copia)', x: 9, y: 7 })
+    wrapper.unmount()
+  })
+
+  it('mueve el objeto a otro espacio arrastrando sus asignaciones', async () => {
+    const twoSpaces = (): Workspace => ({
+      version: 3,
+      spaces: [
+        { id: 'espacio-1', name: 'Salón', width: 20, height: 14, showSeats: true, background: { x: 0, y: 0, scale: 1, opacity: 50, locked: true }, imageKey: null },
+        { id: 'espacio-2', name: 'Patio', width: 10, height: 8, showSeats: true, background: { x: 0, y: 0, scale: 1, opacity: 50, locked: true }, imageKey: null },
+      ],
+      objects: [{ ...workspace().objects[0]! }],
+      assignments: [{ guestId: 'g1', tableId: 'mesa-1', seat: 2 }],
+      guests: [{ id: 'g1', name: 'Ada', companions: 0, rsvp: 'confirmed' }],
+    })
+    vi.mocked(apiRequest).mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/events/evento-1/seating') return Promise.resolve(twoSpaces())
+      if (init?.method === 'POST') return Promise.resolve({ id: 'mesa-9', version: 4 })
+      if (init?.method === 'PUT') return Promise.resolve({ version: 5 })
+      if (init?.method === 'DELETE') return Promise.resolve({})
+      return Promise.reject(new Error('inesperado'))
+    })
+    const wrapper = mountEditor()
+    await flushPromises()
+    rightClickObject(wrapper)
+    await nextTick()
+    await menuItem(wrapper, 'Mover a otro espacio')!.trigger('click')
+    await nextTick()
+    expect(wrapper.find('[role="menu"]').attributes('aria-label')).toBe('Mover a otro espacio')
+    await menuItem(wrapper, 'Patio')!.trigger('click')
+    await flushPromises()
+    const calls = vi.mocked(apiRequest).mock.calls
+    const post = calls.find(([path, init]) => path.endsWith('/spaces/espacio-2/objects') && init?.method === 'POST')
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ name: 'Mesa 1', version: 3 })
+    const put = calls.find(([path, init]) => path.endsWith('/assignments/g1') && init?.method === 'PUT')
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ tableId: 'mesa-9', seat: 2, version: 4 })
+    const del = calls.find(([path, init]) => path.endsWith('/objects/mesa-1') && init?.method === 'DELETE')
+    expect(del).toBeDefined()
+    expect(wrapper.text()).toContain('Patio')
+    wrapper.unmount()
+  })
+
+  it('corta y pega reubicando la mesa con sus invitados', async () => {
+    vi.mocked(apiRequest).mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/events/evento-1/seating') {
+        const data = workspace()
+        data.assignments = [{ guestId: 'g1', tableId: 'mesa-1', seat: 2 }]
+        data.guests = [{ id: 'g1', name: 'Ada', companions: 0, rsvp: 'confirmed' }]
+        return Promise.resolve(data)
+      }
+      if (init?.method === 'POST') return Promise.resolve({ id: 'mesa-9', version: 4 })
+      if (init?.method === 'PUT') return Promise.resolve({ version: 5 })
+      if (init?.method === 'DELETE') return Promise.resolve({})
+      return Promise.reject(new Error('inesperado'))
+    })
+    const wrapper = mountEditor()
+    await flushPromises()
+    rightClickObject(wrapper)
+    await nextTick()
+    await menuItem(wrapper, 'Cortar')!.trigger('click')
+    await flushPromises()
+    const del = vi
+      .mocked(apiRequest)
+      .mock.calls.find(([path, init]) => path.endsWith('/objects/mesa-1') && init?.method === 'DELETE')
+    expect(del).toBeDefined()
+    rightClickCanvas(wrapper, { x: 2, y: 3 })
+    await nextTick()
+    await menuItem(wrapper, 'Pegar Mesa 1')!.trigger('click')
+    await flushPromises()
+    const put = vi
+      .mocked(apiRequest)
+      .mock.calls.find(([path, init]) => path.endsWith('/assignments/g1') && init?.method === 'PUT')
+    expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ tableId: 'mesa-9', seat: 2 })
     wrapper.unmount()
   })
 })

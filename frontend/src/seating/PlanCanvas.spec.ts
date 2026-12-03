@@ -14,6 +14,7 @@ const space: Space = {
   name: 'Salón',
   width: 20,
   height: 14,
+  showSeats: true,
   background: { x: 0, y: 0, scale: 1, opacity: 50, locked: true },
   imageKey: null,
 }
@@ -85,5 +86,34 @@ describe('PlanCanvas', () => {
     expect(down2.defaultPrevented).toBe(true)
     expect((wrapper.emitted('change')?.[1]?.[0] as PlanObject).x).toBe(9)
     wrapper.unmount()
+  })
+
+  it('oculta las sillas cuando el espacio las desactiva', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const shown = mount(PlanCanvas, {
+      props: { space, objects: [object], overflow: {}, assignments: [], selected: '', editable: true, grid: false },
+    })
+    expect(shown.findAll('[data-object="mesa"] circle')).toHaveLength(8)
+    shown.unmount()
+    const hidden = mount(PlanCanvas, {
+      props: {
+        space: { ...space, showSeats: false },
+        objects: [object],
+        overflow: {},
+        assignments: [],
+        selected: '',
+        editable: true,
+        grid: false,
+      },
+    })
+    expect(hidden.findAll('[data-object="mesa"] circle')).toHaveLength(0)
+    expect(hidden.find('[data-object="mesa"]').text()).toContain('Mesa')
+    hidden.unmount()
   })
 })

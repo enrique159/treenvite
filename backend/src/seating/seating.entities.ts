@@ -27,6 +27,7 @@ export class SeatingSpace {
   @Column({ length: 100 }) name: string;
   @Column('double') width: number;
   @Column('double') height: number;
+  @Column({ type: 'boolean', default: true }) showSeats: boolean;
   @Column('json') background: BackgroundSettings;
   @Column({ type: 'varchar', length: 20, nullable: true }) imageType:
     string | null;

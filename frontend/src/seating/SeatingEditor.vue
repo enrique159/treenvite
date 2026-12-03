@@ -5,6 +5,8 @@ import {
   ArrowLeft,
   Check,
   ChevronDown,
+  ClipboardPaste,
+  Copy,
   Download,
   Gift,
   Grid2X2,
@@ -12,10 +14,13 @@ import {
   Layers,
   Maximize,
   Minus,
+  Move,
   Music2,
   Plus,
   Scan,
+  Scissors,
   Settings2,
+  Trash2,
   Type,
   Wine,
   X,
@@ -44,6 +49,15 @@ import {
 } from './model'
 import { useSeatingSocket, type GhostMove, type RemoteMove } from './useSeatingSocket'
 import { focusColorFor, type PresenceInfo } from './presence'
+import ObjectContextMenu, { type ContextMenuItem } from './ObjectContextMenu.vue'
+import {
+  buildPasteInput,
+  clipboardRows,
+  makeClipboardEntry,
+  markPasted,
+  type ClipboardEntry,
+  type ClipboardRow,
+} from './clipboard'
 
 const p = defineProps<{ event: EventItem }>()
 const auth = useAuthStore()
@@ -211,6 +225,210 @@ function onMoving(o: PlanObject) {
 function onGestureEnd() {
   gestureActive.value = false
   requestRemoteRefresh()
+}
+// Menú contextual (click derecho) y portapapeles de objetos.
+interface ObjectMenuState {
+  kind: 'object'
+  id: string
+  x: number
+  y: number
+}
+interface CanvasMenuState {
+  kind: 'canvas'
+  x: number
+  y: number
+  at: { x: number; y: number }
+}
+interface SpacesMenuState {
+  kind: 'spaces'
+  id: string
+  x: number
+  y: number
+}
+const menu = ref<ObjectMenuState | CanvasMenuState | SpacesMenuState | null>(null)
+const clipboard = shallowRef<ClipboardEntry | null>(null)
+const menuLabel = computed(() => {
+  const state = menu.value
+  if (state?.kind === 'object')
+    return 'Opciones de ' + (objects.value.find((o) => o.id === state.id)?.name ?? 'elemento')
+  if (state?.kind === 'spaces') return 'Mover a otro espacio'
+  return 'Opciones del plano'
+})
+const menuItems = computed<ContextMenuItem[]>(() => {
+  if (menu.value?.kind === 'object')
+    return [
+      { id: 'copy', label: 'Copiar', icon: Copy },
+      { id: 'cut', label: 'Cortar', icon: Scissors, disabled: !editable.value },
+      {
+        id: 'move',
+        label: 'Mover a otro espacio',
+        icon: Move,
+        disabled: !editable.value || (data.value?.spaces.length ?? 0) < 2,
+      },
+      { id: 'props', label: 'Propiedades', icon: Settings2 },
+      { id: 'delete', label: 'Eliminar', icon: Trash2, danger: true, disabled: !editable.value },
+    ]
+  if (menu.value?.kind === 'canvas')
+    return [
+      {
+        id: 'paste',
+        label: clipboard.value ? 'Pegar ' + clipboard.value.input.name : 'Pegar',
+        hint: clipboard.value ? undefined : 'Vacío',
+        icon: ClipboardPaste,
+        disabled: !clipboard.value || !editable.value,
+      },
+    ]
+  const others = data.value?.spaces.filter((s) => s.id !== spaceId.value) ?? []
+  return [
+    { id: 'back', label: 'Volver', icon: ArrowLeft },
+    ...others.map((s) => ({ id: 'space:' + s.id, label: s.name, hint: s.width + ' × ' + s.height + ' m' })),
+  ]
+})
+function closeMenu() {
+  menu.value = null
+}
+function openObjectMenu(event: MouseEvent, id: string) {
+  if (!data.value) return
+  itemId.value = id
+  menu.value = { kind: 'object', id, x: event.clientX, y: event.clientY }
+}
+function openCanvasMenu(event: MouseEvent, at: { x: number; y: number }) {
+  if (!data.value) return
+  menu.value = { kind: 'canvas', x: event.clientX, y: event.clientY, at }
+}
+/** Crea en el espacio destino y, si hay origen, reubica asignaciones y lo elimina. */
+async function transferObject(
+  input: ObjectInput,
+  targetSpaceId: string,
+  source: { id: string; rows: ClipboardRow[] } | null,
+): Promise<string | null> {
+  if (!data.value || !editable.value || busy.value || gestureActive.value || pending.value) return null
+  busy.value = true
+  error.value = ''
+  status.value = 'Guardando…'
+  try {
+    await refresh()
+    let version = data.value!.version
+    const created = await apiRequest<{ id: string; version: number }>(root + '/spaces/' + targetSpaceId + '/objects', {
+      method: 'POST',
+      body: JSON.stringify({ ...input, version }),
+    })
+    version = created.version
+    if (source) {
+      for (const row of source.rows) {
+        const updated = await apiRequest<{ version: number }>(root + '/assignments/' + row.guestId, {
+          method: 'PUT',
+          body: JSON.stringify({ tableId: created.id, seat: row.seat, version }),
+        })
+        version = updated.version
+      }
+      await apiRequest(root + '/objects/' + source.id, {
+        method: 'DELETE',
+        body: JSON.stringify({ version }),
+      })
+    }
+    await refresh()
+    status.value = 'Guardado'
+    return created.id
+  } catch (e) {
+    status.value = ''
+    error.value = message(e)
+    try {
+      await refresh()
+    } catch {
+      // Muestra el estado real aunque falle la recarga.
+    }
+    return null
+  } finally {
+    busy.value = false
+    requestRemoteRefresh()
+  }
+}
+function copyObject(id: string) {
+  const found = objects.value.find((o) => o.id === id)
+  if (!found || !data.value) return
+  clipboard.value = makeClipboardEntry(found, false, data.value.assignments)
+  status.value = 'Elemento copiado'
+}
+function cutObject(id: string) {
+  const found = objects.value.find((o) => o.id === id)
+  if (!found || !data.value || !editable.value) return
+  clipboard.value = makeClipboardEntry(found, true, data.value.assignments)
+  status.value = 'Elemento cortado'
+  closeMenu()
+  void change({
+    method: 'DELETE',
+    path: '/objects/' + id,
+    summary: 'Cortar ' + found.name,
+    after: () => {
+      itemId.value = ''
+      panel.value = 'none'
+    },
+  })
+}
+function pasteClipboard(at: { x: number; y: number }) {
+  const entry = clipboard.value
+  const target = space.value
+  if (!entry || !target || !data.value || !editable.value) return
+  const input = buildPasteInput(entry, target, at)
+  closeMenu()
+  if (entry.cut && entry.sourceId) {
+    const source = { id: entry.sourceId, rows: entry.rows }
+    clipboard.value = markPasted(entry)
+    void transferObject(input, target.id, source).then((id) => {
+      if (id) pick(id)
+    })
+  } else {
+    void change({
+      method: 'POST',
+      path: '/spaces/' + target.id + '/objects',
+      body: input,
+      summary: 'Pegar ' + input.name,
+      select: 'item',
+    })
+  }
+}
+function moveToSpace(targetId: string) {
+  const current = item.value
+  const target = data.value?.spaces.find((s) => s.id === targetId)
+  if (!current || !target || !data.value || !editable.value || targetId === spaceId.value) return
+  const rows = tableKind(current.kind) ? clipboardRows(current.id, data.value.assignments) : []
+  const input: ObjectInput = {
+    ...objectInput(current),
+    x: Math.min(target.width, Math.max(0, Math.round(current.x * 100) / 100)),
+    y: Math.min(target.height, Math.max(0, Math.round(current.y * 100) / 100)),
+  }
+  closeMenu()
+  void transferObject(input, targetId, { id: current.id, rows }).then((id) => {
+    if (!id) return
+    selectSpace(targetId)
+    pick(id)
+  })
+}
+function onMenuSelect(id: string) {
+  const current = menu.value
+  if (!current) return
+  if (current.kind === 'spaces') {
+    if (id === 'back') menu.value = { kind: 'object', id: current.id, x: current.x, y: current.y }
+    else if (id.startsWith('space:')) moveToSpace(id.slice('space:'.length))
+    return
+  }
+  if (current.kind === 'canvas') {
+    if (id === 'paste') pasteClipboard(current.at)
+    return
+  }
+  if (id === 'copy') {
+    copyObject(current.id)
+    closeMenu()
+  } else if (id === 'cut') cutObject(current.id)
+  else if (id === 'move') menu.value = { kind: 'spaces', id: current.id, x: current.x, y: current.y }
+  else if (id === 'props') {
+    closeMenu()
+    openPanel('object')
+  } else if (id === 'delete') {
+    closeMenu()
+    deletion.value = 'item'
+  }
 }
 const affected = computed(() => {
   const tableIds = new Set(deletion.value === 'space' ? objects.value.map((o) => o.id) : [itemId.value])
@@ -623,7 +841,7 @@ async function download() {
 }
 
 watch(status, (value, _, cleanup) => {
-  if (value === 'Guardado' || value === 'PDF descargado') {
+  if (['Guardado', 'PDF descargado', 'Elemento copiado', 'Elemento cortado'].includes(value)) {
     const timer = window.setTimeout(() => (status.value = ''), 2500)
     cleanup(() => window.clearTimeout(timer))
   }
@@ -731,6 +949,8 @@ watch(status, (value, _, cleanup) => {
       @gesture-start="gestureActive = true"
       @gesture-end="onGestureEnd"
       @clear="closePanel()"
+      @object-menu="openObjectMenu"
+      @canvas-menu="openCanvasMenu"
       @change="
         (o) => {
           pick(o.id)
@@ -970,6 +1190,15 @@ watch(status, (value, _, cleanup) => {
       </div>
     </aside>
     </Transition>
+
+    <ObjectContextMenu
+      v-if="menu"
+      :items="menuItems"
+      :position="menu"
+      :label="menuLabel"
+      @select="onMenuSelect"
+      @close="closeMenu"
+    />
 
     <div class="pointer-events-none absolute inset-x-3 top-3 z-30 mx-auto grid max-w-md gap-2">
       <div v-if="error || imageError" role="alert" class="alert alert-error pointer-events-auto flex flex-wrap">
