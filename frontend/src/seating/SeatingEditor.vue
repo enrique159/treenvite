@@ -22,7 +22,9 @@ import {
 } from '@lucide/vue'
 import { apiRequest, apiBlob, ApiError } from '../services/api'
 import type { EventItem } from '../types'
+import { useAuthStore } from '../stores/auth'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import InitialsAvatar from '../components/InitialsAvatar.vue'
 import PlanCanvas from './PlanCanvas.vue'
 import ObjectForm from './ObjectForm.vue'
 import SpaceForm from './SpaceForm.vue'
@@ -40,9 +42,11 @@ import {
   type Space,
   type Workspace,
 } from './model'
-import { useSeatingSocket, type RemoteMove } from './useSeatingSocket'
+import { useSeatingSocket, type GhostMove, type RemoteMove } from './useSeatingSocket'
+import { focusColorFor, type PresenceInfo } from './presence'
 
 const p = defineProps<{ event: EventItem }>()
+const auth = useAuthStore()
 const root = '/events/' + p.event.id + '/seating'
 const groups = computed(() => (data.value ? groupsByTable(data.value) : undefined))
 const overflow = computed(() =>
@@ -115,32 +119,68 @@ const ownVersions = new Set<number>()
 // Movimiento remoto de otras personas (fantasmas) y presencia. Si el socket
 // falla, el REST optimista sigue funcionando sin cambios visibles.
 const ghosts = ref(new Map<string, RemoteMove>())
-const editors = ref(0)
+const presence = ref<PresenceInfo>({ editors: 0, users: [] })
 const ghostTimers = new Map<string, number>()
-const visibleGhosts = computed(() =>
-  [...ghosts.value.values()].filter((g) => g.spaceId === spaceId.value && !syncing.value.has(g.id)),
+const visibleGhosts = computed<GhostMove[]>(() =>
+  [...ghosts.value.values()]
+    .filter((g) => g.spaceId === spaceId.value && !syncing.value.has(g.id))
+    .map((g) => ({ ...g, color: focusColorFor(g.userId ?? g.id) })),
 )
+const editorsCount = computed(() => presence.value.editors)
+/** Avatares del header: colaboradores conectados más la usuaria actual como respaldo. */
+const presenceUsers = computed(() => {
+  const seen = new Map<string, { id: string; name: string; avatarUrl: string | null }>()
+  for (const u of presence.value.users) if (!seen.has(u.id)) seen.set(u.id, u)
+  const me = auth.user
+  if (me && !seen.has(me.id)) seen.set(me.id, { id: me.id, name: me.name, avatarUrl: me.avatarUrl })
+  const meId = me?.id
+  return [...seen.values()]
+    .map((u) => ({ ...u, color: focusColorFor(u.id), isSelf: u.id === meId }))
+    .sort((a, b) => Number(b.isSelf) - Number(a.isSelf) || a.name.localeCompare(b.name, 'es'))
+})
+const visiblePresence = computed(() => presenceUsers.value.slice(0, 5))
+const hiddenPresence = computed(() => Math.max(0, presenceUsers.value.length - visiblePresence.value.length))
+const presenceLabel = computed(() => {
+  const others = presenceUsers.value.filter((u) => !u.isSelf)
+  if (!others.length) return 'Solo estás tú en el plano'
+  return 'En el plano: ' + presenceUsers.value.map((u) => (u.isSelf ? u.name + ' (tú)' : u.name)).join(', ')
+})
+const headerSummary = computed(() => {
+  if (!data.value || !space.value) return ''
+  const assigned = data.value.assignments.length
+  return (
+    space.value.width +
+    ' × ' +
+    space.value.height +
+    ' m · ' +
+    objects.value.length +
+    ' elementos · ' +
+    assigned +
+    ' asignados'
+  )
+})
 const { emitMoving } = useSeatingSocket(p.event.id, {
   version: (v) => {
     if (v > snapshotVersion && !ownVersions.has(v)) remoteVersions.add(v)
     requestRemoteRefresh()
   },
   move: (m) => {
-    ghosts.value.set(m.id, m)
-    window.clearTimeout(ghostTimers.get(m.id))
+    const key = (m.userId ?? 'anon') + ':' + m.id
+    ghosts.value.set(key, m)
+    window.clearTimeout(ghostTimers.get(key))
     ghostTimers.set(
-      m.id,
+      key,
       window.setTimeout(() => {
-        ghosts.value.delete(m.id)
-        ghostTimers.delete(m.id)
+        ghosts.value.delete(key)
+        ghostTimers.delete(key)
       }, 2500),
     )
   },
-  presence: (n) => {
-    editors.value = n
+  presence: (info) => {
+    presence.value = info
   },
   disconnected: () => {
-    editors.value = 0
+    presence.value = { editors: 0, users: [] }
     ghosts.value.clear()
     for (const timer of ghostTimers.values()) window.clearTimeout(timer)
     ghostTimers.clear()
@@ -151,7 +191,7 @@ const { emitMoving } = useSeatingSocket(p.event.id, {
   },
   accessRevoked: () => {
     accessRevoked.value = true
-    editors.value = 0
+    presence.value = { editors: 0, users: [] }
     ghosts.value.clear()
     error.value = 'Ya no tienes acceso a este plano.'
   },
@@ -590,7 +630,90 @@ watch(status, (value, _, cleanup) => {
 })
 </script>
 <template>
-  <section class="relative isolate h-full w-full overflow-hidden bg-base-200" aria-label="Plano de mesas">
+  <section class="flex h-full w-full flex-col overflow-hidden bg-base-200" aria-label="Plano de mesas">
+    <header class="z-20 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-base-300 bg-base-100 px-3 py-2 sm:px-4">
+      <RouterLink
+        :to="'/events/' + event.id + '/guests'"
+        class="btn btn-ghost btn-square btn-sm shrink-0"
+        aria-label="Volver al evento"
+        title="Volver al evento"
+        ><ArrowLeft class="size-4"
+      /></RouterLink>
+      <div class="h-7 w-px shrink-0 bg-base-300"></div>
+      <button
+        ref="spaceButton"
+        type="button"
+        class="flex min-w-0 items-center gap-2 rounded-lg px-2 py-0.5 text-left hover:bg-base-200"
+        :aria-expanded="panel === 'spaces'"
+        aria-controls="seating-panel"
+        :disabled="!data || !space || savingDisabled"
+        title="Cambiar o editar espacio"
+        @click="openPanel('spaces', $event)"
+      >
+        <span class="grid min-w-0"
+          ><span class="max-w-44 truncate text-[11px] leading-4 text-base-content/70 sm:max-w-56">{{
+            event.name
+          }}</span
+          ><strong class="max-w-44 truncate text-sm sm:max-w-64">{{
+            space?.name ?? 'Plano de mesas'
+          }}</strong></span
+        >
+        <ChevronDown v-if="space" class="size-4 shrink-0" />
+      </button>
+      <div v-if="headerSummary" class="hidden min-w-0 flex-1 md:block">
+        <p class="truncate text-xs text-base-content/70">{{ headerSummary }}</p>
+        <p class="flex items-center gap-2 text-[11px] text-base-content/60">
+          <span v-if="!editable" class="badge badge-ghost badge-xs">Solo lectura</span>
+          <template v-else>
+            <span v-if="editorsCount > 1">{{ editorsCount }} en línea</span>
+            <span v-if="status" role="status" aria-live="polite">{{ status }}</span>
+            <span v-if="editorsCount <= 1 && !status">Listo</span>
+          </template>
+        </p>
+      </div>
+      <div class="ml-auto flex shrink-0 items-center gap-2">
+        <div
+          v-if="presenceUsers.length"
+          class="flex items-center pl-2"
+          role="group"
+          :aria-label="presenceLabel"
+          :title="presenceLabel"
+        >
+          <span
+            v-for="u in visiblePresence"
+            :key="u.id"
+            class="-ml-2 inline-block rounded-full first:ml-0"
+            :style="{ boxShadow: '0 0 0 2px ' + u.color }"
+            :title="u.name + (u.isSelf ? ' (tú)' : '')"
+          >
+            <InitialsAvatar :name="u.name" :src="u.avatarUrl" :background="u.color" size="sm" />
+          </span>
+          <span
+            v-if="hiddenPresence"
+            class="badge badge-sm -ml-2 rounded-full"
+            :title="hiddenPresence + ' más en el plano'"
+            >+{{ hiddenPresence }}</span
+          >
+        </div>
+        <button
+          v-if="space"
+          class="btn btn-outline btn-sm shrink-0"
+          :disabled="savingDisabled"
+          :aria-expanded="panel === 'pdf'"
+          aria-controls="seating-panel"
+          aria-label="Exportar PDF"
+          title="Exportar PDF"
+          @click="openPanel('pdf', $event)"
+        >
+          <Download class="size-4" /> <span class="hidden sm:inline">Exportar PDF</span>
+        </button>
+      </div>
+      <p v-if="headerSummary" class="basis-full truncate text-[11px] text-base-content/60 md:hidden">
+        {{ headerSummary }}<template v-if="status"> · {{ status }}</template>
+      </p>
+    </header>
+
+    <div class="relative min-h-0 flex-1 overflow-hidden">
     <PlanCanvas
       v-if="visibleSpace && data"
       ref="canvas"
@@ -615,51 +738,6 @@ watch(status, (value, _, cleanup) => {
         }
       "
     />
-
-    <header
-      class="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between gap-2 sm:inset-x-5 sm:top-5"
-    >
-      <div
-        class="pointer-events-auto flex min-w-0 items-center gap-1 rounded-2xl border border-base-300 bg-base-100 p-1.5 shadow-md sm:gap-2"
-      >
-        <RouterLink
-          :to="'/events/' + event.id + '/guests'"
-          class="btn btn-ghost btn-square btn-sm"
-          aria-label="Volver al evento"
-          title="Volver al evento"
-          ><ArrowLeft class="size-4"
-        /></RouterLink>
-        <div class="h-7 w-px shrink-0 bg-base-300"></div>
-        <button
-          ref="spaceButton"
-          type="button"
-          class="flex min-w-0 items-center gap-2 rounded-lg px-2 py-0.5 text-left hover:bg-base-200"
-          :aria-expanded="panel === 'spaces'"
-          aria-controls="seating-panel"
-          :disabled="!data || !space || savingDisabled"
-          title="Cambiar o editar espacio"
-          @click="openPanel('spaces', $event)"
-        >
-          <span class="grid min-w-0"
-            ><span class="truncate text-[11px] leading-4 text-base-content/70">{{ event.name }}</span
-            ><strong class="max-w-48 truncate text-sm sm:max-w-72">{{ space?.name ?? 'Plano de mesas' }}</strong></span
-          >
-          <ChevronDown v-if="space" class="size-4 shrink-0" />
-        </button>
-      </div>
-      <button
-        v-if="space"
-        class="btn pointer-events-auto shrink-0 rounded-xl border-base-300 bg-base-100 shadow-md"
-        :disabled="savingDisabled"
-        :aria-expanded="panel === 'pdf'"
-        aria-controls="seating-panel"
-        aria-label="Exportar PDF"
-        title="Exportar PDF"
-        @click="openPanel('pdf', $event)"
-      >
-        <Download class="size-4" /> <span class="hidden sm:inline">Exportar PDF</span>
-      </button>
-    </header>
 
     <div v-if="!data && !error" class="grid h-full place-items-center" role="status">Cargando plano…</div>
     <div v-if="data && !space && panel !== 'new'" class="grid h-full place-items-center p-4 text-center">
@@ -726,16 +804,25 @@ watch(status, (value, _, cleanup) => {
       </button>
     </nav>
 
+    <Transition name="seating-panel">
     <aside
       v-if="panel !== 'none' && data"
       ref="inspector"
       id="seating-panel"
       aria-labelledby="seating-panel-title"
-      class="absolute inset-x-2 bottom-[calc(max(.75rem,env(safe-area-inset-bottom))+3.5rem)] z-20 flex max-h-[min(52dvh,32rem)] flex-col overflow-hidden rounded-2xl border border-base-300 bg-base-100 shadow-xl sm:inset-x-auto sm:bottom-auto sm:w-80 sm:max-h-[calc(100%-9rem)]"
+      class="absolute z-20 flex max-h-[min(52dvh,32rem)] flex-col overflow-hidden rounded-2xl border border-base-300 bg-base-100 shadow-xl sm:w-80 sm:max-h-[calc(100%-2rem)]"
       :class="{
-        'sm:top-20 sm:left-5': panel === 'spaces' || panel === 'space' || panel === 'new',
-        'sm:bottom-20 sm:left-1/2 sm:-translate-x-1/2': panel === 'catalog' || panel === 'elements',
-        'sm:top-20 sm:right-5': ['pdf', 'selected', 'assign', 'object'].includes(panel),
+        'origin-top-left inset-x-2 bottom-[calc(max(.75rem,env(safe-area-inset-bottom))+3.5rem)] sm:inset-x-auto sm:bottom-auto sm:top-4 sm:left-4':
+          panel === 'spaces' || panel === 'space' || panel === 'new',
+        /* 3.75rem = altura de la barra inferior (2.75rem) + 1rem de separación */
+        'origin-bottom bottom-[calc(max(.75rem,env(safe-area-inset-bottom))+3.75rem)] left-1/2 w-[min(20rem,calc(100%-1rem))] -translate-x-1/2 sm:bottom-20 sm:w-80':
+          panel === 'catalog' || panel === 'elements',
+        'origin-top-right inset-x-2 bottom-[calc(max(.75rem,env(safe-area-inset-bottom))+3.5rem)] sm:inset-x-auto sm:bottom-auto sm:top-4 sm:right-4': [
+          'pdf',
+          'selected',
+          'assign',
+          'object',
+        ].includes(panel),
       }"
     >
       <header class="flex shrink-0 items-center justify-between gap-3 border-b border-base-300 px-4 py-2.5">
@@ -882,8 +969,9 @@ watch(status, (value, _, cleanup) => {
         </template>
       </div>
     </aside>
+    </Transition>
 
-    <div class="pointer-events-none absolute inset-x-3 top-[4.6rem] z-30 mx-auto grid max-w-md gap-2">
+    <div class="pointer-events-none absolute inset-x-3 top-3 z-30 mx-auto grid max-w-md gap-2">
       <div v-if="error || imageError" role="alert" class="alert alert-error pointer-events-auto flex flex-wrap">
         <span>{{ error || imageError }}</span
         ><button v-if="!pending" class="btn btn-sm" @click="error ? load() : imageAttempt++">
@@ -895,16 +983,10 @@ watch(status, (value, _, cleanup) => {
         ><button class="btn btn-sm" :disabled="busy || objectRunning" @click="retryPending">Reintentar cambio</button
         ><button class="btn btn-sm btn-ghost" @click="discardPending">Descartar</button>
       </div>
-      <p
-        role="status"
-        aria-live="polite"
-        class="justify-self-center rounded-full bg-base-100 px-3 py-1 text-xs shadow-sm empty:hidden"
-      >
-        {{ status }}
-      </p>
-      <p v-if="editors > 1" class="justify-self-center rounded-full bg-base-100 px-3 py-1 text-xs shadow-sm">
+      <p v-if="editorsCount > 1" class="justify-self-center rounded-full bg-base-100 px-3 py-1 text-xs shadow-sm">
         Hay más personas editando este plano
       </p>
+    </div>
     </div>
     <ConfirmDialog
       :open="!!deletion"
@@ -921,3 +1003,27 @@ watch(status, (value, _, cleanup) => {
     />
   </section>
 </template>
+
+<style scoped>
+.seating-panel-enter-active {
+  transition:
+    opacity 160ms ease-out,
+    transform 160ms ease-out;
+}
+.seating-panel-leave-active {
+  transition:
+    opacity 120ms ease-in,
+    transform 120ms ease-in;
+}
+.seating-panel-enter-from,
+.seating-panel-leave-to {
+  opacity: 0;
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .seating-panel-enter-active,
+  .seating-panel-leave-active {
+    transition: none;
+  }
+}
+</style>

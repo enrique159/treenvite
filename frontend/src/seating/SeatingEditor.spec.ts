@@ -1,9 +1,12 @@
 import { defineComponent, nextTick } from 'vue'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SeatingEditor from './SeatingEditor.vue'
 import type { EventItem } from '../types'
 import type { Workspace } from './model'
+import type { PresenceInfo } from './presence'
+import type { RemoteMove } from './useSeatingSocket'
 
 vi.mock('../services/api', () => ({
   apiRequest: vi.fn(),
@@ -23,17 +26,11 @@ const socketEvents = vi.hoisted(() => ({
     | undefined
     | {
         version: (version: number) => void
-        move: (move: {
-          eventId: string
-          spaceId: string
-          id: string
-          x: number
-          y: number
-          rotation: number
-          width: number
-          height: number
-        }) => void
+        move: (move: RemoteMove) => void
+        presence: (info: PresenceInfo) => void
+        disconnected: () => void
         reconnected: () => void
+        accessRevoked: () => void
       },
 }))
 vi.mock('./useSeatingSocket', () => ({
@@ -122,6 +119,7 @@ async function flush() {
 }
 
 beforeEach(() => {
+  setActivePinia(createPinia())
   vi.stubGlobal('matchMedia', () => ({ matches: true }) as MediaQueryList)
   vi.mocked(apiRequest).mockReset()
 })

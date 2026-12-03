@@ -11,6 +11,7 @@ import {
 import { SeatingService } from './seating.service';
 import { SeatingController } from './seating.controller';
 import { SeatingGateway } from './seating.gateway';
+import { User } from '../users/entities/user.entity';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { SeatingGateway } from './seating.gateway';
       SeatingObject,
       SeatingRevision,
       SeatingSpace,
+      User,
     ]),
   ],
   providers: [SeatingService, SeatingGateway],

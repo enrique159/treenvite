@@ -54,7 +54,9 @@ const move = (overrides: Partial<RemoteMove> = {}): RemoteMove => ({
   ...overrides,
 })
 
-function mountSocket(events: { version?: () => void; move?: () => void; presence?: () => void } = {}) {
+function mountSocket(
+  events: { version?: () => void; move?: () => void; presence?: () => void } = {},
+) {
   const seen = { version: vi.fn(), move: vi.fn(), presence: vi.fn(), ...events }
   let api: ReturnType<typeof useSeatingSocket> | undefined
   const wrapper = mount(
@@ -108,10 +110,19 @@ describe('useSeatingSocket', () => {
     expect(emit).toHaveBeenCalledWith('object:moving', expect.objectContaining({ eventId: 'evento-1' }))
   })
 
-  it('avisa presencia y se despide al desmontar', () => {
+  it('avisa presencia con usuarios y se despide al desmontar', () => {
     const { seen, fake, wrapper } = mountSocket()
-    fake.handlers.get('seating:presence')!({ eventId: 'evento-1', editors: 2 } as never)
-    expect(seen.presence).toHaveBeenCalledWith(2)
+    fake.handlers.get('seating:presence')!({
+      eventId: 'evento-1',
+      editors: 2,
+      users: [{ id: 'usuaria-1', name: 'Ada', avatarUrl: null }],
+    } as never)
+    expect(seen.presence).toHaveBeenCalledWith({
+      editors: 2,
+      users: [{ id: 'usuaria-1', name: 'Ada', avatarUrl: null }],
+    })
+    fake.handlers.get('seating:presence')!({ eventId: 'otro', editors: 5 } as never)
+    expect(seen.presence).toHaveBeenCalledTimes(1)
     // Simula el ack de union y desmonta: debe despedirse de la sala.
     const emit = fake.emit as ReturnType<typeof vi.fn>
     fake.handlers.get('connect')!()

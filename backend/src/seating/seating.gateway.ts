@@ -16,6 +16,7 @@ import { RefreshSession } from '../auth/entities/refresh-session.entity';
 import { EventRole } from '../common/domain.enums';
 import { validCsrf } from '../auth/csrf-token';
 import { EventAccessService } from '../events/event-access.service';
+import { User } from '../users/entities/user.entity';
 
 export const SEATING_NAMESPACE = '/seating';
 export const seatingRoom = (eventId: string) => `event:${eventId}`;
@@ -53,6 +54,13 @@ export interface RemoteMove {
   rotation: number;
   width: number;
   height: number;
+  userId: string;
+}
+
+export interface PresenceUser {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
 }
 
 function parseCookies(header: string | undefined): Record<string, string> {
@@ -99,6 +107,8 @@ export class SeatingGateway
     private readonly access: EventAccessService,
     @InjectRepository(RefreshSession)
     private readonly sessions: Repository<RefreshSession>,
+    @InjectRepository(User)
+    private readonly users: Repository<User>,
   ) {}
 
   private allowedOrigins(): string[] {
@@ -262,8 +272,25 @@ export class SeatingGateway
     const clients = await this.authorizedClients(eventId);
     // Database checks from overlapping joins/leaves may finish out of order.
     if (this.presenceGeneration.get(eventId) !== generation) return;
+    const ids = [...new Set(clients.map((client) => this.requireUser(client)).filter(Boolean))] as string[];
+    let users: PresenceUser[] = [];
+    if (ids.length) {
+      try {
+        const rows = await this.users.find({
+          where: ids.map((id) => ({ id })),
+          select: { id: true, name: true, avatarUrl: true },
+        });
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        users = ids
+          .map((id) => byId.get(id))
+          .filter((row): row is User => !!row)
+          .map((row) => ({ id: row.id, name: row.name, avatarUrl: row.avatarUrl ?? null }));
+      } catch {
+        users = [];
+      }
+    }
     for (const client of clients)
-      client.emit('seating:presence', { eventId, editors: clients.length });
+      client.emit('seating:presence', { eventId, editors: clients.length, users });
     if (!clients.length) this.presenceGeneration.delete(eventId);
   }
 
@@ -327,12 +354,13 @@ export class SeatingGateway
     const role = await this.currentRole(client, eventId);
     if (role !== EventRole.EDITOR && role !== EventRole.OWNER) return;
     const targets = await this.authorizedClients(eventId);
+    const stamped: RemoteMove = { ...move, userId: data.userId };
     for (const target of targets)
-      if (target.id !== client.id) target.emit('object:moving', move);
+      if (target.id !== client.id) target.emit('object:moving', stamped);
   }
 }
 
-function sanitizeMove(body: MovingPayload): RemoteMove | null {
+function sanitizeMove(body: MovingPayload): Omit<RemoteMove, 'userId'> | null {
   const eventId = typeof body.eventId === 'string' ? body.eventId : '';
   const spaceId = typeof body.spaceId === 'string' ? body.spaceId : '';
   const id = typeof body.id === 'string' ? body.id : '';

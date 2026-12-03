@@ -53,13 +53,25 @@ describe('SeatingGateway', () => {
     const sessions = {
       findOne: jest.fn().mockResolvedValue({ id: 'session' }),
     };
+    const users = {
+      find: jest.fn().mockImplementation(({ where }: { where: { id: string }[] }) =>
+        Promise.resolve(
+          where.map(({ id }) => ({
+            id,
+            name: `Nombre ${id}`,
+            avatarUrl: null,
+          })),
+        ),
+      ),
+    };
     const gateway = new SeatingGateway(
       jwt as unknown as JwtService,
       config as unknown as ConfigService,
       access as unknown as EventAccessService,
       sessions as never,
+      users as never,
     );
-    return { gateway, jwt, access, sessions };
+    return { gateway, jwt, access, sessions, users };
   };
 
   it('autentica cookie, sesión y CSRF, y rechaza una conexión sin cookie', async () => {
@@ -111,11 +123,13 @@ describe('SeatingGateway', () => {
     expect(first.emit).toHaveBeenLastCalledWith('seating:presence', {
       eventId: 'evento-1',
       editors: 2,
+      users: [{ id: 'usuaria-1', name: 'Nombre usuaria-1', avatarUrl: null }],
     });
     await gateway.leave(second as never, { eventId: 'evento-1' });
     expect(first.emit).toHaveBeenLastCalledWith('seating:presence', {
       eventId: 'evento-1',
       editors: 1,
+      users: [{ id: 'usuaria-1', name: 'Nombre usuaria-1', avatarUrl: null }],
     });
   });
 
@@ -130,7 +144,7 @@ describe('SeatingGateway', () => {
     await gateway.moving(first as never, move);
     await gateway.moving(first as never, { ...move, x: 4 });
     expect(second.emit).toHaveBeenCalledTimes(1);
-    expect(second.emit).toHaveBeenCalledWith('object:moving', move);
+    expect(second.emit).toHaveBeenCalledWith('object:moving', { ...move, userId: 'usuaria-1' });
     expect(first.emit).not.toHaveBeenCalled();
   });
 

@@ -1,6 +1,7 @@
 import { onBeforeUnmount } from 'vue'
 import { io, type Socket } from 'socket.io-client'
 import { ApiError, apiOrigin, apiRequest, fetchCsrf, getCsrfToken } from '../services/api'
+import { normalizePresence, type PresenceInfo } from './presence'
 
 export interface RemoteMove {
   eventId: string
@@ -11,12 +12,18 @@ export interface RemoteMove {
   rotation: number
   width: number
   height: number
+  /** Quien mueve. El backend lo sella; puede faltar en mensajes antiguos. */
+  userId?: string
+}
+
+export interface GhostMove extends RemoteMove {
+  color: string
 }
 
 interface SeatingSocketEvents {
   version: (version: number) => void
   move: (move: RemoteMove) => void
-  presence: (editors: number) => void
+  presence: (presence: PresenceInfo) => void
   disconnected?: () => void
   reconnected?: () => void
   accessRevoked?: () => void
@@ -29,6 +36,7 @@ function isRemoteMove(value: unknown): value is RemoteMove {
     typeof move.eventId === 'string' &&
     typeof move.spaceId === 'string' &&
     typeof move.id === 'string' &&
+    (move.userId === undefined || typeof move.userId === 'string') &&
     [move.x, move.y, move.rotation, move.width, move.height].every((n) => typeof n === 'number' && Number.isFinite(n))
   )
 }
@@ -88,8 +96,9 @@ export function useSeatingSocket(eventId: string, events: SeatingSocketEvents) {
     socket.on('object:moving', (move: unknown) => {
       if (isRemoteMove(move) && move.eventId === eventId) events.move(move)
     })
-    socket.on('seating:presence', (payload: { eventId?: string; editors?: number }) => {
-      if (payload?.eventId === eventId && typeof payload.editors === 'number') events.presence(payload.editors)
+    socket.on('seating:presence', (payload: { eventId?: string; editors?: number; users?: unknown }) => {
+      if (payload?.eventId !== eventId) return
+      events.presence(normalizePresence({ editors: payload.editors, users: payload.users }))
     })
   }
 

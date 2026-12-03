@@ -4,7 +4,7 @@ import { VueFlow, setupVueFlow } from '@xyflow/vue'
 import '@xyflow/vue/style.css'
 import PlanScene from './PlanScene.vue'
 import { symmetric, type Space, type PlanObject, type Assignment } from './model'
-import type { RemoteMove } from './useSeatingSocket'
+import type { GhostMove } from './useSeatingSocket'
 const p = defineProps<{
   space: Space
   objects: PlanObject[]
@@ -14,7 +14,7 @@ const p = defineProps<{
   selected: string
   editable: boolean
   grid: boolean
-  ghosts?: RemoteMove[]
+  ghosts?: GhostMove[]
 }>()
 const emit = defineEmits<{
   pick: [id: string]
@@ -183,7 +183,7 @@ function finish(e: PointerEvent, save: boolean) {
               :height="ghost.height"
               rx="0.06"
               fill="none"
-              stroke="#b64e32"
+              :stroke="ghost.color"
               stroke-width="0.06"
               stroke-dasharray="0.16 0.1"
             />
