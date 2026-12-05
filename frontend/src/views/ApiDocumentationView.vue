@@ -60,6 +60,11 @@ const guestFields = [
   ['rsvp', 'pending | confirmed | declined', 'Estado de confirmación.'],
   ['companions', 'number', 'Número de acompañantes, entre 0 y 20.'],
   [
+    'companionNames',
+    'string[] | null',
+    'Nombres opcionales de los acompañantes. Sin nombres devuelve null.',
+  ],
+  [
     'seating',
     'object | null',
     'Espacio, mesa y silla opcional del titular. Sin asignación devuelve null. Sólo lectura.',
@@ -104,6 +109,7 @@ const guestExample = JSON.stringify(
     invitedBySide: 'bride',
     rsvp: 'confirmed',
     companions: 1,
+    companionNames: ['María López'],
     seating: null,
     dietary: 'Vegetariana',
     notes: null,
@@ -138,12 +144,14 @@ const updateRequest = `curl --request PATCH \\
   --data '{
     "rsvp": "confirmed",
     "companions": 1,
+    "companionNames": ["María López"],
     "version": 3
   }'`
 
 const updateBody = `{
   "rsvp": "confirmed",
   "companions": 1,
+  "companionNames": ["María López"],
   "version": 3
 }`
 
@@ -456,6 +464,13 @@ const errorExample = `{
                 <li class="flex gap-2">
                   <span class="text-success">✓</span
                   ><span><code>null</code> limpia email, teléfono, lado, alimentación, notas o relación padre.</span>
+                </li>
+                <li class="flex gap-2">
+                  <span class="text-success">✓</span
+                  ><span
+                    ><code>companionNames</code> acepta hasta 20 nombres y no puede superar el número de
+                    <code>companions</code>.</span
+                  >
                 </li>
                 <li class="flex gap-2">
                   <span class="text-success">✓</span

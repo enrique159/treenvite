@@ -1,6 +1,8 @@
 import { GuestSeating } from '../../seating/seating.dto';
 import { Transform, TransformFnParams, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEmail,
   IsEnum,
   IsIn,
@@ -11,7 +13,9 @@ import {
   Length,
   Matches,
   Max,
+  MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { GuestSide, RsvpStatus } from '../../common/domain.enums';
@@ -136,6 +140,20 @@ export class IntegrationUpdateGuestDto {
   @Max(20)
   companions?: number;
 
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: 20,
+    example: ['María López', 'Jorge Díaz'],
+    description:
+      'Nombres opcionales de los acompañantes. No puede haber más nombres que acompañantes.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(160, { each: true })
+  companionNames?: string[];
+
   @ApiPropertyOptional({ nullable: true, example: 'Vegetariana' })
   @IsOptional()
   @IsString()
@@ -184,6 +202,13 @@ export class IntegrationGuestResponseDto {
   invitedBySide: GuestSide | null;
   @ApiProperty({ enum: RsvpStatus }) rsvp: RsvpStatus;
   @ApiProperty({ example: 1 }) companions: number;
+  @ApiProperty({
+    type: [String],
+    nullable: true,
+    example: ['María López', 'Jorge Díaz'],
+    description: 'Nombres opcionales de los acompañantes.',
+  })
+  companionNames: string[] | null;
   @ApiProperty({ nullable: true, example: 'Vegetariana' }) dietary:
     string | null;
   @ApiProperty({ nullable: true }) notes: string | null;
@@ -226,6 +251,7 @@ export function toIntegrationGuest(
     invitedBySide: guest.invitedBySide,
     rsvp: guest.rsvp,
     companions: guest.companions,
+    companionNames: guest.companionNames,
     dietary: guest.dietary,
     notes: guest.notes,
     version: guest.version,
