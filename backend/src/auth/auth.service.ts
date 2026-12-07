@@ -234,7 +234,7 @@ export class AuthService {
       where: { email: dto.email.trim().toLowerCase() },
     });
     if (user && !user.emailVerifiedAt)
-      await this.createAndSendToken(user, AuthTokenType.VERIFY_EMAIL);
+      await this.createAndSendToken(user, AuthTokenType.VERIFY_EMAIL, 'resend');
     return { message: 'Si la cuenta existe, recibirás un correo' };
   }
 
@@ -310,6 +310,7 @@ export class AuthService {
   private async createAndSendToken(
     user: User,
     type: AuthTokenType,
+    verificationVariant: 'register' | 'resend' = 'register',
   ): Promise<void> {
     const raw = randomToken(32);
     await this.authTokens.save(
@@ -325,7 +326,12 @@ export class AuthService {
       }),
     );
     if (type === AuthTokenType.VERIFY_EMAIL)
-      await this.mail.sendVerification(user.email, user.name, raw);
+      await this.mail.sendVerification(
+        user.email,
+        user.name,
+        raw,
+        verificationVariant,
+      );
     else await this.mail.sendPasswordReset(user.email, user.name, raw);
   }
 

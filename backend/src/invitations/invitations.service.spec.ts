@@ -27,6 +27,7 @@ describe('InvitationsService', () => {
       'invitada@example.com',
       'Celebración',
       expect.any(String),
+      EventRole.EDITOR,
     );
     expect(mail.sendInvitation.mock.invocationCallOrder[0]).toBeLessThan(
       invitations.save.mock.invocationCallOrder[0],

@@ -3,6 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import nodemailer, { Transporter } from 'nodemailer';
 import type JSONTransport from 'nodemailer/lib/json-transport';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport';
+import {
+  invitationEmail,
+  passwordResetEmail,
+  verificationEmail,
+} from './mail.templates';
 
 @Injectable()
 export class MailService {
@@ -41,14 +46,16 @@ export class MailService {
     email: string,
     name: string,
     token: string,
+    variant: 'register' | 'resend' = 'register',
   ): Promise<void> {
     const url = `${this.webUrl}/auth/verify?token=${encodeURIComponent(token)}`;
-    await this.send(
-      email,
-      'Confirma tu cuenta en Treenvite',
-      `Hola ${name}, confirma tu cuenta: ${url}`,
+    const mail = await verificationEmail({
+      name,
       url,
-    );
+      webUrl: this.webUrl,
+      variant,
+    });
+    await this.send(email, mail.subject, mail.text, mail.html);
   }
 
   async sendPasswordReset(
@@ -57,40 +64,38 @@ export class MailService {
     token: string,
   ): Promise<void> {
     const url = `${this.webUrl}/auth/reset-password?token=${encodeURIComponent(token)}`;
-    await this.send(
-      email,
-      'Restablece tu contraseña de Treenvite',
-      `Hola ${name}, restablece tu contraseña: ${url}`,
-      url,
-    );
+    const mail = await passwordResetEmail({ name, url, webUrl: this.webUrl });
+    await this.send(email, mail.subject, mail.text, mail.html);
   }
 
   async sendInvitation(
     email: string,
     eventName: string,
     token: string,
+    role = 'viewer',
   ): Promise<void> {
     const url = `${this.webUrl}/invitations/${encodeURIComponent(token)}`;
-    await this.send(
-      email,
-      `Te invitaron a ${eventName}`,
-      `Acepta tu invitación a ${eventName}: ${url}`,
+    const mail = await invitationEmail({
+      eventName,
+      role,
       url,
-    );
+      webUrl: this.webUrl,
+    });
+    await this.send(email, mail.subject, mail.text, mail.html);
   }
 
   private async send(
     to: string,
     subject: string,
     text: string,
-    actionUrl: string,
+    html: string,
   ): Promise<void> {
     await this.transporter.sendMail({
       from: this.from,
       to,
       subject,
       text,
-      html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:32px"><h1 style="color:#1f4d3e">Treenvite</h1><p>${text.split(': ')[0]}.</p><p><a href="${actionUrl}" style="display:inline-block;background:#e96f51;color:white;padding:12px 18px;border-radius:8px;text-decoration:none">Continuar</a></p><p style="color:#6b7c75;font-size:12px">Si no esperabas este mensaje, puedes ignorarlo.</p></div>`,
+      html,
     });
   }
 }
