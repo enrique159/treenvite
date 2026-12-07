@@ -38,6 +38,7 @@ export class InvitationsService {
     const event = await this.events.findOne({ where: { id: eventId } });
     const email = dto.email.trim().toLowerCase();
     const raw = randomToken(32);
+    await this.mail.sendInvitation(email, event!.name, raw);
     const invitation = await this.invitations.save(
       this.invitations.create({
         eventId,
@@ -50,7 +51,6 @@ export class InvitationsService {
         invitedById: actorId,
       }),
     );
-    await this.mail.sendInvitation(email, event!.name, raw);
     return invitation;
   }
 
