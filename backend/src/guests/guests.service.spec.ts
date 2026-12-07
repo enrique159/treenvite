@@ -135,6 +135,65 @@ describe('GuestsService', () => {
     });
   });
 
+  it('builds one link per guest with only name, rsvp and link', async () => {
+    repository.find.mockResolvedValue([
+      { id: 'guest-1', name: 'Ana Pérez', rsvp: 'confirmed' },
+      { id: 'guest-2', name: 'Jorge Díaz', rsvp: 'pending' },
+    ]);
+
+    await expect(
+      service.guestLinks('user-1', 'event-1', 'https://fiesta.example/invitacion'),
+    ).resolves.toEqual([
+      {
+        guestId: 'guest-1',
+        name: 'Ana Pérez',
+        rsvp: 'confirmed',
+        link: 'https://fiesta.example/invitacion/guest-1',
+      },
+      {
+        guestId: 'guest-2',
+        name: 'Jorge Díaz',
+        rsvp: 'pending',
+        link: 'https://fiesta.example/invitacion/guest-2',
+      },
+    ]);
+    expect(access.requireRole).toHaveBeenCalledWith('event-1', 'user-1', 'viewer');
+  });
+
+  it('concatenates the guest id without doubling separators', async () => {
+    repository.find.mockResolvedValue([{ id: 'guest-1', name: 'Ana', rsvp: 'pending' }]);
+
+    await expect(
+      service.guestLinks('user-1', 'event-1', 'https://fiesta.example/invitacion/'),
+    ).resolves.toEqual([
+      {
+        guestId: 'guest-1',
+        name: 'Ana',
+        rsvp: 'pending',
+        link: 'https://fiesta.example/invitacion/guest-1',
+      },
+    ]);
+    await expect(
+      service.guestLinks('user-1', 'event-1', 'https://fiesta.example/invitacion?guest='),
+    ).resolves.toEqual([
+      {
+        guestId: 'guest-1',
+        name: 'Ana',
+        rsvp: 'pending',
+        link: 'https://fiesta.example/invitacion?guest=guest-1',
+      },
+    ]);
+  });
+
+  it('rejects a base url without http(s)', async () => {
+    await expect(service.guestLinks('user-1', 'event-1', 'nota-una-url')).rejects.toMatchObject(
+      {
+        response: expect.objectContaining({ code: 'INVALID_BASE_URL' }),
+      },
+    );
+    expect(repository.find).not.toHaveBeenCalled();
+  });
+
   it('rejects reparenting below one of its descendants', async () => {
     repository.findOne
       .mockResolvedValueOnce({

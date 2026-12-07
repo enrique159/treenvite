@@ -64,6 +64,13 @@ export interface GuestTreePosition {
   y: number
 }
 
+export interface GuestLink {
+  guestId: string
+  name: string
+  rsvp: RsvpStatus
+  link: string
+}
+
 export interface Paginated<T> {
   items: T[]
   page: number

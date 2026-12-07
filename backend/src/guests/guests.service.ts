@@ -463,6 +463,29 @@ export class GuestsService implements OnApplicationBootstrap {
     return `\uFEFF${['Nombre', 'Correo', 'Teléfono', 'Grupo', 'Relación', 'Por parte de', 'Confirmación', 'Acompañantes', 'Alimentación', 'Notas'].map(escape).join(',')}\n${rows.join('\n')}`;
   }
 
+  async guestLinks(userId: string, eventId: string, baseUrl: string) {
+    await this.access.requireRole(eventId, userId, EventRole.VIEWER);
+    const base = baseUrl.trim();
+    if (!/^https?:\/\/.+/u.test(base)) {
+      throw new ApiException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_BASE_URL',
+        'La URL debe empezar por http:// o https://',
+      );
+    }
+    const guests = await this.guests.find({
+      where: { eventId, organizerOrder: IsNull() },
+      order: { name: 'ASC' },
+    });
+    const separator = base.endsWith('/') || base.endsWith('=') ? '' : '/';
+    return guests.map((guest) => ({
+      guestId: guest.id,
+      name: guest.name,
+      rsvp: guest.rsvp,
+      link: `${base}${separator}${guest.id}`,
+    }));
+  }
+
   private async validateParent(
     eventId: string,
     parentId: string | null,

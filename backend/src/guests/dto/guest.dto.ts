@@ -162,6 +162,15 @@ export class UpdateGuestDto extends GuestCompanionsDto {
   avatar?: GuestAvatarDto;
 }
 
+export class GuestLinksQueryDto {
+  @IsString({ message: 'Escribe la URL final de los enlaces' })
+  @Length(10, 2048, { message: 'La URL debe tener entre 10 y 2048 caracteres' })
+  @Matches(/^https?:\/\/.+/u, {
+    message: 'La URL debe empezar por http:// o https://',
+  })
+  baseUrl: string;
+}
+
 export class GuestListQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page = 1;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit = 50;

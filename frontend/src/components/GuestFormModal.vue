@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import useVuelidate from '@vuelidate/core'
 import { between, email, helpers, integer, maxLength, minLength, required } from '@vuelidate/validators'
+import { Check, Copy } from '@lucide/vue'
 import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
 import { randomGuestAvatar, validGuestAvatarText, type GuestAvatar } from '../constants/guest-avatar'
 import { GUEST_GROUP_OPTIONS } from '../constants/guest-options'
@@ -136,6 +137,26 @@ watch(
   { immediate: true },
 )
 
+const idCopied = ref(false)
+
+async function copyGuestId(): Promise<void> {
+  if (!props.guest?.id) return
+  try {
+    await navigator.clipboard.writeText(props.guest.id)
+    idCopied.value = true
+    window.setTimeout(() => (idCopied.value = false), 2000)
+  } catch {
+    idCopied.value = false
+  }
+}
+
+watch(
+  () => props.guest?.id,
+  () => {
+    idCopied.value = false
+  },
+)
+
 function maskPhone(event: Event): void {
   const input = event.currentTarget as HTMLInputElement
   const digits = input.value.replace(/\D/g, '').slice(0, 15)
@@ -230,6 +251,19 @@ async function submit(): Promise<void> {
         <h2 :id="`${modalId}-title`" class="mt-2 truncate pr-10 font-display text-3xl">
           {{ guest?.name || 'Agregar invitado' }}
         </h2>
+        <p v-if="guest" class="mt-1 flex min-w-0 items-center gap-1 text-xs opacity-60">
+          <span class="truncate font-mono" :title="guest.id">ID: {{ guest.id }}</span>
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs btn-square shrink-0"
+            :aria-label="idCopied ? 'ID copiado' : 'Copiar ID del invitado'"
+            :title="idCopied ? 'ID copiado' : 'Copiar ID'"
+            @click="copyGuestId"
+          >
+            <Check v-if="idCopied" class="size-3.5 text-success" />
+            <Copy v-else class="size-3.5" />
+          </button>
+        </p>
         <div
           role="tablist"
           aria-label="Formulario de invitado"

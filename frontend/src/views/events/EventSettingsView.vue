@@ -8,6 +8,7 @@ import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import EventHeader from '../../components/EventHeader.vue'
 import EventOrganizersFields from '../../components/EventOrganizersFields.vue'
 import FormFieldError from '../../components/FormFieldError.vue'
+import GuestLinksSection from '../../components/GuestLinksSection.vue'
 import { useEventContext } from '../../composables/useEventContext'
 import { ApiError, apiRequest } from '../../services/api'
 import { useToastsStore } from '../../stores/toasts'
@@ -267,6 +268,7 @@ async function deleteEvent() {
           </form>
         </div>
       </section>
+      <GuestLinksSection :event-id="eventId" :event-name="event.name" />
       <template v-if="event.role === 'owner'"
         ><section class="card border border-base-300 bg-base-100">
           <div class="card-body p-5 sm:p-7">

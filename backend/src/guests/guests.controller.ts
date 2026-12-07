@@ -19,6 +19,7 @@ import { CurrentUser } from '../common/current-user.decorator';
 import type { AuthenticatedUser } from '../common/current-user.decorator';
 import {
   CreateGuestDto,
+  GuestLinksQueryDto,
   GuestListQueryDto,
   UpdateGuestDto,
   UpdateGuestTreePositionDto,
@@ -69,6 +70,15 @@ export class GuestsController {
     @Body() dto: WeddingCoupleDto,
   ) {
     return this.guests.setWeddingCouple(user.id, eventId, dto);
+  }
+
+  @Get('links')
+  links(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('eventId') eventId: string,
+    @Query() query: GuestLinksQueryDto,
+  ) {
+    return this.guests.guestLinks(user.id, eventId, query.baseUrl);
   }
 
   @Get('export.csv')
