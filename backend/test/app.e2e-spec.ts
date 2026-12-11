@@ -200,7 +200,9 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         parentId: organizer.id,
       });
       expect(guest.invitationSent).toBe(false);
-      expect((await guests.getForEvent(event.id, guest.id)).invitationSent).toBe(false);
+      expect(
+        (await guests.getForEvent(event.id, guest.id)).invitationSent,
+      ).toBe(false);
       expect(guest.avatar).toEqual({
         mode: 'initials',
         color: expect.stringMatching(/^#[A-F0-9]{6}$/),
@@ -252,10 +254,19 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       await expect(
         guests.update(viewer.id, event.id, guest.id, { invitationSent: true }),
       ).rejects.toMatchObject({ status: 403 });
-      const sent = await guests.update(owner.id, event.id, guest.id, { invitationSent: true });
-      expect((await guests.getForEvent(event.id, guest.id)).invitationSent).toBe(true);
-      await guests.update(owner.id, event.id, guest.id, { invitationSent: false, version: sent.version });
-      expect((await guests.getForEvent(event.id, guest.id)).invitationSent).toBe(false);
+      const sent = await guests.update(owner.id, event.id, guest.id, {
+        invitationSent: true,
+      });
+      expect(
+        (await guests.getForEvent(event.id, guest.id)).invitationSent,
+      ).toBe(true);
+      await guests.update(owner.id, event.id, guest.id, {
+        invitationSent: false,
+        version: sent.version,
+      });
+      expect(
+        (await guests.getForEvent(event.id, guest.id)).invitationSent,
+      ).toBe(false);
     } finally {
       await guestRows.update({ eventId: event.id }, { parentId: null });
       await eventRows.delete(event.id);
@@ -284,12 +295,18 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         name: 'Ana Pérez',
         companions: 3,
         companionNames: ['', '  María López  ', 'Jorge Díaz'],
+        companionRsvps: [RsvpStatus.CONFIRMED, RsvpStatus.DECLINED],
       });
       await expect(
         guests.getForEvent(event.id, guest.id),
       ).resolves.toMatchObject({
         companions: 3,
         companionNames: ['', 'María López', 'Jorge Díaz'],
+        companionRsvps: [
+          RsvpStatus.CONFIRMED,
+          RsvpStatus.DECLINED,
+          RsvpStatus.PENDING,
+        ],
       });
       await expect(
         guests.updateForEvent(event.id, guest.id, {
@@ -298,12 +315,18 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         }),
       ).resolves.toMatchObject({
         companionNames: ['', 'María López', 'Jorge Díaz'],
+        companionRsvps: [
+          RsvpStatus.CONFIRMED,
+          RsvpStatus.DECLINED,
+          RsvpStatus.PENDING,
+        ],
       });
       await expect(
         guests.updateForEvent(event.id, guest.id, { companions: 2 }),
       ).resolves.toMatchObject({
         companions: 2,
         companionNames: ['', 'María López'],
+        companionRsvps: [RsvpStatus.CONFIRMED, RsvpStatus.DECLINED],
       });
       await expect(
         guests.updateForEvent(event.id, guest.id, {
@@ -312,6 +335,14 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         }),
       ).rejects.toMatchObject({
         response: expect.objectContaining({ code: 'TOO_MANY_COMPANION_NAMES' }),
+      });
+      await expect(
+        guests.updateForEvent(event.id, guest.id, {
+          companions: 1,
+          companionRsvps: [RsvpStatus.PENDING, RsvpStatus.CONFIRMED],
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'TOO_MANY_COMPANION_RSVPS' }),
       });
       await expect(
         guests.updateForEvent(event.id, guest.id, { companions: 0 }),

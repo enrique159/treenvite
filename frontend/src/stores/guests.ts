@@ -15,6 +15,7 @@ export interface GuestPayload {
   rsvp?: RsvpStatus
   companions?: number
   companionNames?: string[]
+  companionRsvps?: RsvpStatus[]
   dietary?: string | null
   notes?: string | null
   parentId?: string | null

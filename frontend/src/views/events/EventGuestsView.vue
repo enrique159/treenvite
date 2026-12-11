@@ -35,7 +35,13 @@ const busy = ref(false)
 const totalCompanions = computed(() => guests.items.reduce((sum, g) => sum + g.companions, 0))
 const confirmedGuests = computed(() => guests.items.filter((g) => g.rsvp === 'confirmed').length)
 const confirmedPersons = computed(() =>
-  guests.items.filter((g) => g.rsvp === 'confirmed').reduce((sum, g) => sum + 1 + g.companions, 0),
+  guests.items.reduce(
+    (sum, g) =>
+      sum +
+      (g.rsvp === 'confirmed' ? 1 : 0) +
+      (g.companionRsvps ?? []).slice(0, g.companions).filter((status) => status === 'confirmed').length,
+    0,
+  ),
 )
 const totalPersons = computed(() => guests.total + totalCompanions.value)
 const params = computed(() => {
@@ -186,7 +192,9 @@ async function exportGuests() {
         </div>
       </section>
       <section class="overflow-hidden rounded-xl border border-base-300 bg-base-100">
-        <div class="grid grid-cols-2 items-center gap-3 border-b border-base-300 p-4 sm:flex sm:flex-wrap lg:flex-nowrap">
+        <div
+          class="grid grid-cols-2 items-center gap-3 border-b border-base-300 p-4 sm:flex sm:flex-wrap lg:flex-nowrap"
+        >
           <label class="input col-span-2 flex w-full items-center gap-2 sm:min-w-56 sm:flex-1"
             ><Search class="size-4 opacity-40" /><input
               v-model="search"
@@ -196,8 +204,9 @@ async function exportGuests() {
             <option value="all">Todos</option>
             <option value="confirmed">Confirmados</option>
             <option value="pending">Pendientes</option>
-            <option value="declined">No asisten</option></select
-          ><details class="dropdown dropdown-end hidden sm:block">
+            <option value="declined">No asisten</option>
+          </select>
+          <details class="dropdown dropdown-end hidden sm:block">
             <summary class="btn btn-outline" aria-label="Mostrar u ocultar columnas">
               <Columns3 class="size-4" aria-hidden="true" />Columnas
             </summary>
@@ -215,7 +224,8 @@ async function exportGuests() {
                 </label>
               </li>
             </ul>
-          </details><button class="btn btn-outline w-full sm:w-auto" @click="exportGuests">
+          </details>
+          <button class="btn btn-outline w-full sm:w-auto" @click="exportGuests">
             <Download class="size-4" /><span>Exportar</span></button
           ><button class="btn btn-primary w-full sm:w-auto" @click="open()"><Plus class="size-4" />Agregar</button>
         </div>

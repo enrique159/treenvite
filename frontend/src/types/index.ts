@@ -55,6 +55,7 @@ export interface Guest {
   rsvp: RsvpStatus
   companions: number
   companionNames?: string[] | null
+  companionRsvps?: RsvpStatus[] | null
   dietary: string | null
   notes: string | null
   version: number

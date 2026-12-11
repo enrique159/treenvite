@@ -112,11 +112,18 @@ describe('GuestTable', () => {
   })
 
   it('expands companions and lists registered names', async () => {
-    const withNames: Guest = { ...guest, companions: 2, companionNames: ['María López', ''] }
+    const withNames: Guest = {
+      ...guest,
+      companions: 2,
+      companionNames: ['María López', ''],
+      companionRsvps: ['confirmed', 'declined'],
+    }
     const wrapper = mount(GuestTable, { props: { guests: [withNames] } })
     await wrapper.find('button[aria-label="Mostrar acompañantes de Ana Torres"]').trigger('click')
     expect(wrapper.find('#companions-guest-1').text()).toContain('María López')
-    expect(wrapper.find('#companions-guest-1').text()).toContain('1 acompañante sin nombre registrado')
+    expect(wrapper.find('#companions-guest-1').text()).toContain('Acompañante 2 (sin nombre)')
+    expect(wrapper.find('#companions-guest-1').text()).toContain('Confirmado')
+    expect(wrapper.find('#companions-guest-1').text()).toContain('No asiste')
   })
 
   it('keeps the typed name and shows the error when quick add fails', async () => {

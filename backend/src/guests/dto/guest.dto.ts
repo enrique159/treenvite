@@ -88,6 +88,12 @@ class GuestCompanionsDto {
   @IsString({ each: true })
   @MaxLength(160, { each: true })
   companionNames?: string[];
+
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsEnum(RsvpStatus, { each: true })
+  companionRsvps?: RsvpStatus[];
 }
 
 export class CreateGuestDto extends GuestCompanionsDto {

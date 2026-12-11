@@ -89,6 +89,9 @@ export class Guest {
   @Column({ type: 'json', nullable: true })
   companionNames: string[] | null;
 
+  @Column({ type: 'json', nullable: true })
+  companionRsvps: RsvpStatus[] | null;
+
   @Column({ type: 'text', nullable: true })
   dietary: string | null;
 

@@ -20,9 +20,22 @@ const props = withDefaults(
     canEditInvitations?: boolean
     onQuickAdd?: (payload: GuestPayload) => Promise<unknown>
   }>(),
-  { loading: false, relationOptions: () => [], sort: 'name', direction: 'ASC', hiddenColumns: () => [], savingInvitations: () => [], canEditInvitations: true, onQuickAdd: undefined },
+  {
+    loading: false,
+    relationOptions: () => [],
+    sort: 'name',
+    direction: 'ASC',
+    hiddenColumns: () => [],
+    savingInvitations: () => [],
+    canEditInvitations: true,
+    onQuickAdd: undefined,
+  },
 )
-const emit = defineEmits<{ edit: [guest: Guest]; sortChange: [field: string]; invitationChange: [guest: Guest, invitationSent: boolean] }>()
+const emit = defineEmits<{
+  edit: [guest: Guest]
+  sortChange: [field: string]
+  invitationChange: [guest: Guest, invitationSent: boolean]
+}>()
 const status: Record<RsvpStatus, string> = { confirmed: 'Confirmado', pending: 'Pendiente', declined: 'No asiste' }
 const side = { groom: 'Novio', bride: 'Novia' } as const
 
@@ -42,12 +55,6 @@ function isExpanded(id: string): boolean {
 }
 function toggleExpanded(id: string): void {
   expandedIds.value = isExpanded(id) ? expandedIds.value.filter((open) => open !== id) : [...expandedIds.value, id]
-}
-function namedCompanionsOf(guest: Guest): string[] {
-  return (guest.companionNames ?? []).map((name) => (name ?? '').trim()).filter(Boolean)
-}
-function unnamedCompanionsOf(guest: Guest): number {
-  return Math.max(guest.companions - namedCompanionsOf(guest).length, 0)
 }
 
 interface QuickAddDraft {
@@ -229,7 +236,10 @@ watch(
               <button
                 type="button"
                 class="inline-flex items-center gap-1 font-bold hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                :class="{ 'flex-row-reverse': column.key === 'companions', 'tooltip tooltip-bottom': column.key === 'invitationSent' }"
+                :class="{
+                  'flex-row-reverse': column.key === 'companions',
+                  'tooltip tooltip-bottom': column.key === 'invitationSent',
+                }"
                 :data-tip="column.key === 'invitationSent' ? 'Invitación enviada' : undefined"
                 :aria-label="`Ordenar por ${column.key === 'invitationSent' ? 'invitación enviada' : column.label}`"
                 @click="emit('sortChange', column.key)"
@@ -326,19 +336,14 @@ watch(
               <td :colspan="expandColspan">
                 <ul class="space-y-0.5 py-1" :aria-label="`Acompañantes de ${guest.name}`">
                   <li
-                    v-for="(name, index) in namedCompanionsOf(guest)"
-                    :key="`${name}-${index}`"
-                    class="flex min-w-0 items-center gap-1.5 text-sm text-base-content/75"
+                    v-for="number in guest.companions"
+                    :key="number"
+                    class="flex min-w-0 items-center gap-2 text-sm text-base-content/75"
                   >
-                    <span class="size-1.5 shrink-0 rounded-full bg-secondary/60" aria-hidden="true"></span>
-                    <span class="min-w-0 flex-1 truncate" :title="name">{{ name }}</span>
-                  </li>
-                  <li v-if="unnamedCompanionsOf(guest) > 0" class="text-sm opacity-60">
-                    {{
-                      unnamedCompanionsOf(guest) === 1
-                        ? '1 acompañante sin nombre registrado'
-                        : `${unnamedCompanionsOf(guest)} acompañantes sin nombre registrado`
-                    }}
+                    <span class="min-w-0 flex-1 truncate">{{
+                      guest.companionNames?.[number - 1]?.trim() || `Acompañante ${number} (sin nombre)`
+                    }}</span>
+                    <span>{{ status[guest.companionRsvps?.[number - 1] ?? 'pending'] }}</span>
                   </li>
                 </ul>
               </td>

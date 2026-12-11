@@ -157,6 +157,18 @@ class IntegrationGuestFieldsDto {
   @MaxLength(160, { each: true })
   companionNames?: string[];
 
+  @ApiPropertyOptional({
+    enum: RsvpStatus,
+    isArray: true,
+    maxItems: 20,
+    description: 'Estados por posición; los omitidos son pendientes.',
+  })
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsEnum(RsvpStatus, { each: true })
+  companionRsvps?: RsvpStatus[];
+
   @ApiPropertyOptional({ nullable: true, example: 'Vegetariana' })
   @IsOptional()
   @IsString()
@@ -250,6 +262,14 @@ export class IntegrationGuestResponseDto {
     description: 'Nombres opcionales de los acompañantes.',
   })
   companionNames: string[] | null;
+  @ApiProperty({
+    enum: RsvpStatus,
+    isArray: true,
+    nullable: true,
+    description:
+      'Estados por posición; null y posiciones omitidas significan pendiente.',
+  })
+  companionRsvps: RsvpStatus[] | null;
   @ApiProperty({ nullable: true, example: 'Vegetariana' }) dietary:
     string | null;
   @ApiProperty({ nullable: true }) notes: string | null;
@@ -298,6 +318,7 @@ export function toIntegrationGuest(
     rsvp: guest.rsvp,
     companions: guest.companions,
     companionNames: guest.companionNames,
+    companionRsvps: guest.companionRsvps,
     dietary: guest.dietary,
     notes: guest.notes,
     version: guest.version,

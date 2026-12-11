@@ -64,6 +64,11 @@ const guestFields = [
   ['companions', 'number', 'Número de acompañantes, entre 0 y 20.'],
   ['companionNames', 'string[] | null', 'Nombres opcionales de los acompañantes. Sin nombres devuelve null.'],
   [
+    'companionRsvps',
+    'string[] | null',
+    'Estados por posición: pending, confirmed o declined. Los omitidos o null son pending.',
+  ],
+  [
     'seating',
     'object | null',
     'Espacio, mesa y silla opcional del titular. Sin asignación devuelve null. Sólo lectura.',
@@ -90,6 +95,7 @@ const errors = [
   ['400', 'NO_GUEST_CHANGES', 'PATCH no contiene ningún campo para modificar.'],
   ['400', 'PARENT_NOT_IN_EVENT', 'El invitado indicado en parentId debe existir en el mismo evento.'],
   ['400', 'TOO_MANY_COMPANION_NAMES', 'Se enviaron más nombres que acompañantes.'],
+  ['400', 'TOO_MANY_COMPANION_RSVPS', 'Se enviaron más estados que acompañantes.'],
   ['401', 'INVALID_API_TOKEN', 'Token inexistente, vencido o revocado.'],
   ['403', 'API_TOKEN_INSUFFICIENT_PERMISSION', 'El token no permite escritura.'],
   ['404', 'GUEST_NOT_FOUND', 'El invitado no existe dentro del evento del token.'],
@@ -155,7 +161,7 @@ const createBatchRequest = `curl --request POST \\
   --data '{
     "guests": [
       {"name":"Ana Pérez","rsvp":"confirmed"},
-      {"name":"Jorge Díaz","companions":1,"companionNames":["María López"]}
+      {"name":"Jorge Díaz","companions":1,"companionNames":["María López"],"companionRsvps":["pending"]}
     ]
   }'`
 
@@ -167,6 +173,7 @@ const updateRequest = `curl --request PATCH \\
     "rsvp": "confirmed",
     "companions": 1,
     "companionNames": ["María López"],
+    "companionRsvps": ["declined"],
     "version": 3
   }'`
 
@@ -174,6 +181,7 @@ const updateBody = `{
   "rsvp": "confirmed",
   "companions": 1,
   "companionNames": ["María López"],
+  "companionRsvps": ["declined"],
   "version": 3
 }`
 
@@ -264,8 +272,8 @@ const errorExample = `{
             <p class="text-xs font-bold uppercase tracking-[0.18em] text-primary">API REST · v1</p>
             <h1 class="mt-3 font-display text-4xl leading-tight text-secondary sm:text-5xl">Referencia de la API</h1>
             <p class="mt-5 text-base leading-7 opacity-70 sm:text-lg">
-              Conecta servicios externos con Treenvite para consultar, crear, actualizar y eliminar invitados.
-              Cada token pertenece a un solo evento. Las rutas de creación requieren su <code>eventId</code>.
+              Conecta servicios externos con Treenvite para consultar, crear, actualizar y eliminar invitados. Cada
+              token pertenece a un solo evento. Las rutas de creación requieren su <code>eventId</code>.
             </p>
             <div class="mt-8 grid gap-3 sm:grid-cols-2">
               <div class="rounded-xl border border-base-300 bg-base-200/60 p-4">
@@ -505,7 +513,9 @@ const errorExample = `{
                   También puedes enviar <code>email</code>, <code>phone</code>, <code>invitedBySide</code>,
                   <code>companionNames</code>, <code>dietary</code>, <code>notes</code> y <code>parentId</code>. Si
                   incluyes <code>parentId</code>, debe ser el UUID de un invitado existente del mismo evento. La lista
-                  de nombres puede tener como máximo tantos elementos como indique <code>companions</code>.
+                  de nombres y la lista <code>companionRsvps</code> pueden tener como máximo tantos elementos como
+                  indique <code>companions</code>. Los estados corresponden a los nombres por posición; los omitidos son
+                  pendientes. Al reducir la cantidad se descartan las posiciones sobrantes.
                 </li>
               </ul>
               <p class="mt-5 text-sm leading-6 opacity-70">
@@ -605,8 +615,8 @@ const errorExample = `{
               <h2 class="mt-5 font-display text-3xl text-secondary sm:text-4xl">Eliminar un invitado</h2>
               <p class="mt-4 leading-7 opacity-70">
                 Envía el UUID del invitado en la ruta y usa un token <code>read_write</code> de su evento. La solicitud
-                y la respuesta <code>204 No Content</code> tienen el cuerpo vacío. Si el grupo tenía mesa asignada,
-                sus plazas se liberan.
+                y la respuesta <code>204 No Content</code> tienen el cuerpo vacío. Si el grupo tenía mesa asignada, sus
+                plazas se liberan.
               </p>
               <p class="mt-4 leading-7 opacity-70">
                 Si otros invitados tienen ese UUID como <code>parentId</code>, la API devuelve

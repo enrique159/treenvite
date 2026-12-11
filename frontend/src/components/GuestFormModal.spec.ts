@@ -61,6 +61,7 @@ describe('GuestFormModal', () => {
     expect(names()).toHaveLength(3)
     await names()[1]!.setValue('  María López  ')
     await names()[2]!.setValue('Jorge Díaz')
+    await wrapper.findAll('fieldset select')[1]!.setValue('declined')
     await wrapper.get('textarea').setValue('Llegan juntos')
     await customization!.trigger('click')
     await extras!.trigger('click')
@@ -75,6 +76,7 @@ describe('GuestFormModal', () => {
     expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
       companions: 2,
       companionNames: ['', 'María López'],
+      companionRsvps: ['pending', 'declined'],
       notes: 'Llegan juntos',
     })
   })

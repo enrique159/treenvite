@@ -34,6 +34,7 @@ interface GuestFormState {
   rsvp: RsvpStatus
   companions: number | ''
   companionNames: string[]
+  companionRsvps: RsvpStatus[]
   dietary: string
   notes: string
   parentId: string | null
@@ -50,6 +51,7 @@ const form = reactive<GuestFormState>({
   rsvp: 'pending',
   companions: 0,
   companionNames: [],
+  companionRsvps: [],
   dietary: '',
   notes: '',
   parentId: null,
@@ -127,6 +129,7 @@ watch(
       rsvp: guest?.rsvp ?? ('pending' as RsvpStatus),
       companions: guest?.companions ?? 0,
       companionNames: [...(guest?.companionNames ?? [])],
+      companionRsvps: [...(guest?.companionRsvps ?? [])],
       dietary: guest?.dietary ?? '',
       notes: guest?.notes ?? '',
       parentId: guest?.parentId ?? props.parentId ?? null,
@@ -227,6 +230,7 @@ async function submit(): Promise<void> {
       { length: companionCount.value },
       (_, index) => form.companionNames[index]?.trim() ?? '',
     ),
+    companionRsvps: Array.from({ length: companionCount.value }, (_, index) => form.companionRsvps[index] ?? 'pending'),
     dietary: form.dietary.trim() || null,
     notes: form.notes.trim() || null,
     parentId: form.parentId,
@@ -451,12 +455,30 @@ async function submit(): Promise<void> {
             </label>
             <fieldset v-if="companionCount > 0" class="grid min-w-0 gap-3 sm:col-span-2 sm:grid-cols-2">
               <legend class="mb-2 text-sm font-semibold">
-                Nombres completos <span class="font-normal text-base-content/65">(opcionales)</span>
+                Acompañantes <span class="font-normal text-base-content/65">(nombres opcionales)</span>
               </legend>
-              <label v-for="number in companionCount" :key="number" class="grid gap-1.5">
-                <span class="text-xs font-semibold">Acompañante {{ number }}</span>
-                <input v-model="form.companionNames[number - 1]" class="input w-full" maxlength="160" />
-              </label>
+              <div
+                v-for="number in companionCount"
+                :key="number"
+                class="grid gap-2 rounded-box border border-base-300 p-3"
+              >
+                <label class="grid gap-1.5">
+                  <span class="text-xs font-semibold">Nombre del acompañante {{ number }}</span>
+                  <input v-model="form.companionNames[number - 1]" class="input w-full" maxlength="160" />
+                </label>
+                <label class="grid gap-1.5">
+                  <span class="text-xs font-semibold">Asistencia del acompañante {{ number }}</span>
+                  <select
+                    :value="form.companionRsvps[number - 1] ?? 'pending'"
+                    class="select w-full"
+                    @change="form.companionRsvps[number - 1] = ($event.target as HTMLSelectElement).value as RsvpStatus"
+                  >
+                    <option value="pending">Pendiente</option>
+                    <option value="confirmed">Confirmado</option>
+                    <option value="declined">No asiste</option>
+                  </select>
+                </label>
+              </div>
             </fieldset>
             <label class="grid gap-1.5 sm:col-span-2"
               ><span class="text-xs font-semibold">Notas</span

@@ -61,6 +61,25 @@ function resolveCompanionNames(
   return updatedNames?.some(Boolean) ? updatedNames : null;
 }
 
+function resolveCompanionRsvps(
+  companions: number,
+  statuses?: RsvpStatus[],
+  current?: RsvpStatus[] | null,
+): RsvpStatus[] {
+  if (statuses && statuses.length > companions) {
+    throw new ApiException(
+      HttpStatus.BAD_REQUEST,
+      'TOO_MANY_COMPANION_RSVPS',
+      'La lista de estados supera el número de acompañantes',
+    );
+  }
+  const source = statuses ?? current ?? [];
+  return Array.from(
+    { length: companions },
+    (_, index) => source[index] ?? RsvpStatus.PENDING,
+  );
+}
+
 function normalizeAvatar({
   color,
   mode,
@@ -333,6 +352,7 @@ export class GuestsService implements OnApplicationBootstrap {
       rsvp: dto.rsvp ?? RsvpStatus.PENDING,
       companions,
       companionNames,
+      companionRsvps: resolveCompanionRsvps(companions, dto.companionRsvps),
       dietary: dto.dietary?.trim() ?? null,
       notes: dto.notes?.trim() ?? null,
       avatar: dto.avatar ? normalizeAvatar(dto.avatar) : createGuestAvatar(),
@@ -405,6 +425,11 @@ export class GuestsService implements OnApplicationBootstrap {
           rsvp: guest.rsvp,
           companions,
           companionNames,
+          companionRsvps: resolveCompanionRsvps(
+            companions,
+            dto.companionRsvps,
+            guest.companionRsvps,
+          ),
           dietary: guest.dietary,
           notes: guest.notes,
           ...(dto.avatar && { avatar: normalizeAvatar(dto.avatar) }),
@@ -494,13 +519,18 @@ export class GuestsService implements OnApplicationBootstrap {
         status[guest.rsvp],
         guest.invitationSent ? 'Sí' : 'No',
         guest.companions,
+        Array.from(
+          { length: guest.companions },
+          (_, index) =>
+            `${guest.companionNames?.[index] || `Acompañante ${index + 1}`}: ${status[guest.companionRsvps?.[index] ?? RsvpStatus.PENDING]}`,
+        ).join('; '),
         guest.dietary,
         guest.notes,
       ]
         .map(escape)
         .join(','),
     );
-    return `\uFEFF${['Nombre', 'Correo', 'Teléfono', 'Grupo', 'Relación', 'Por parte de', 'Confirmación', 'Invitación enviada', 'Acompañantes', 'Alimentación', 'Notas'].map(escape).join(',')}\n${rows.join('\n')}`;
+    return `\uFEFF${['Nombre', 'Correo', 'Teléfono', 'Grupo', 'Relación', 'Por parte de', 'Confirmación', 'Invitación enviada', 'Acompañantes', 'Estados de acompañantes', 'Alimentación', 'Notas'].map(escape).join(',')}\n${rows.join('\n')}`;
   }
 
   async guestLinks(userId: string, eventId: string, baseUrl: string) {
