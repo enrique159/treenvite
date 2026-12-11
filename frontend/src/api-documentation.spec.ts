@@ -13,6 +13,11 @@ describe('public API documentation', () => {
     expect(documentation).toContain('/integrations/events/:eventId/guests/batch</code>')
     expect(documentation).toContain('Listar invitados')
     expect(documentation).toContain('Actualizar un invitado')
+    expect(documentation).toContain("{ href: '#eliminar-invitado', label: 'Eliminar invitado', method: 'DELETE' }")
+    expect(documentation).toContain('id="eliminar-invitado"')
+    expect(documentation).toContain('curl --request DELETE')
+    expect(documentation).toContain('204 No Content')
+    expect(documentation).toContain('409 GUEST_HAS_CHILDREN')
   })
 
   it('includes navigation, authentication and server-side security guidance', () => {

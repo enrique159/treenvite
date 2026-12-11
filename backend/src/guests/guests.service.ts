@@ -439,6 +439,11 @@ export class GuestsService implements OnApplicationBootstrap {
 
   async remove(userId: string, eventId: string, guestId: string) {
     await this.access.requireRole(eventId, userId, EventRole.EDITOR);
+    await this.removeForEvent(eventId, guestId);
+    return { message: 'Invitado eliminado' };
+  }
+
+  async removeForEvent(eventId: string, guestId: string): Promise<void> {
     await this.guests.manager.transaction(async (manager) => {
       await lockSeatingEvent(manager, eventId);
       const repository = manager.getRepository(Guest);
@@ -459,7 +464,6 @@ export class GuestsService implements OnApplicationBootstrap {
         await advanceSeatingVersion(manager, eventId);
       await repository.remove(guest);
     });
-    return { message: 'Invitado eliminado' };
   }
 
   async exportCsv(userId: string, eventId: string): Promise<string> {

@@ -41,6 +41,7 @@ const navigation = [
       { href: '#crear-invitado', label: 'Crear invitado', method: 'POST' },
       { href: '#crear-invitados', label: 'Crear invitados por lote', method: 'POST' },
       { href: '#actualizar-invitado', label: 'Actualizar invitado', method: 'PATCH' },
+      { href: '#eliminar-invitado', label: 'Eliminar invitado', method: 'DELETE' },
     ],
   },
   {
@@ -93,6 +94,7 @@ const errors = [
   ['403', 'API_TOKEN_INSUFFICIENT_PERMISSION', 'El token no permite escritura.'],
   ['404', 'GUEST_NOT_FOUND', 'El invitado no existe dentro del evento del token.'],
   ['404', 'EVENT_NOT_FOUND', 'El ID de evento está fuera del alcance del token.'],
+  ['409', 'GUEST_HAS_CHILDREN', 'Reasigna a los invitados vinculados antes de eliminar a su invitado padre.'],
   ['409', 'GUEST_VERSION_CONFLICT', 'La versión enviada quedó obsoleta.'],
   ['429', 'HTTP_ERROR', 'Se excedió el límite de solicitudes.'],
 ]
@@ -175,6 +177,10 @@ const updateBody = `{
   "version": 3
 }`
 
+const deleteRequest = `curl --request DELETE \\\
+  --url '${baseUrl}/integrations/guests/8bdf3135-f41c-4c33-9a70-63f2340e6d85' \\\
+  --header 'Authorization: Bearer tv_api_TU_TOKEN'`
+
 const errorExample = `{
   "statusCode": 409,
   "code": "GUEST_VERSION_CONFLICT",
@@ -213,6 +219,7 @@ const errorExample = `{
                     v-if="item.method"
                     class="w-11 shrink-0 font-mono text-[10px] font-bold"
                     :class="{
+                      'text-error': item.method === 'DELETE',
                       'text-warning': item.method === 'PATCH',
                       'text-info': item.method === 'POST',
                       'text-success': item.method === 'GET',
@@ -257,7 +264,7 @@ const errorExample = `{
             <p class="text-xs font-bold uppercase tracking-[0.18em] text-primary">API REST · v1</p>
             <h1 class="mt-3 font-display text-4xl leading-tight text-secondary sm:text-5xl">Referencia de la API</h1>
             <p class="mt-5 text-base leading-7 opacity-70 sm:text-lg">
-              Conecta servicios externos con Treenvite para consultar, crear y actualizar los invitados de un evento.
+              Conecta servicios externos con Treenvite para consultar, crear, actualizar y eliminar invitados.
               Cada token pertenece a un solo evento. Las rutas de creación requieren su <code>eventId</code>.
             </p>
             <div class="mt-8 grid gap-3 sm:grid-cols-2">
@@ -301,7 +308,9 @@ const errorExample = `{
                   </div>
                   <div>
                     <dt><code class="font-bold text-primary">read_write</code></dt>
-                    <dd class="mt-1 leading-6 opacity-65">Consultar la distribución, crear y actualizar invitados.</dd>
+                    <dd class="mt-1 leading-6 opacity-65">
+                      Consultar invitados y la distribución del evento. Crear, actualizar y eliminar invitados.
+                    </dd>
                   </div>
                 </dl>
               </div>
@@ -580,6 +589,37 @@ const errorExample = `{
                 label="Cuerpo JSON"
               /><ApiCodeBlock :code="guestExample" label="Respuesta 200" />
             </div>
+          </div>
+        </section>
+
+        <section
+          id="eliminar-invitado"
+          class="scroll-mt-36 border-t border-base-300 px-5 py-12 sm:px-10 sm:py-16 lg:scroll-mt-22 xl:px-14"
+        >
+          <div class="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(24rem,.9fr)]">
+            <article class="min-w-0">
+              <div class="flex flex-wrap items-center gap-3">
+                <span class="badge badge-error font-mono font-bold">DELETE</span>
+                <code class="text-sm font-semibold">/integrations/guests/:guestId</code>
+              </div>
+              <h2 class="mt-5 font-display text-3xl text-secondary sm:text-4xl">Eliminar un invitado</h2>
+              <p class="mt-4 leading-7 opacity-70">
+                Envía el UUID del invitado en la ruta y usa un token <code>read_write</code> de su evento. La solicitud
+                y la respuesta <code>204 No Content</code> tienen el cuerpo vacío. Si el grupo tenía mesa asignada,
+                sus plazas se liberan.
+              </p>
+              <p class="mt-4 leading-7 opacity-70">
+                Si otros invitados tienen ese UUID como <code>parentId</code>, la API devuelve
+                <code>409 GUEST_HAS_CHILDREN</code> con sus identificadores y nombres en <code>details.children</code>.
+                <a href="#actualizar-invitado" class="link">Actualiza</a> el <code>parentId</code> de cada uno antes de
+                reintentar.
+              </p>
+              <p class="mt-4 leading-7 opacity-70">
+                La API devuelve <code>404 GUEST_NOT_FOUND</code> si el invitado ya fue eliminado o pertenece a otro
+                evento.
+              </p>
+            </article>
+            <ApiCodeBlock :code="deleteRequest" label="cURL" />
           </div>
         </section>
 

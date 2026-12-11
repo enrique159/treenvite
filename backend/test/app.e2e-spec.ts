@@ -717,7 +717,18 @@ describeWithDatabase('Treenvite API (e2e)', () => {
           version: 11,
         }),
       ).rejects.toMatchObject({ status: 409 });
-      await guests.remove(who, id, loser.id);
+      const otherToken = await tokens.create(who, other.id, {
+        name: 'Integración de otro evento',
+        permission: ApiTokenPermission.READ_WRITE,
+      });
+      const removeLoser = (token: string) =>
+        request(app.getHttpServer())
+          .delete('/api/v1/integrations/guests/' + loser.id)
+          .set('Authorization', 'Bearer ' + token);
+      await removeLoser(otherToken.token)
+        .expect(404)
+        .expect(({ body }) => expect(body.code).toBe('GUEST_NOT_FOUND'));
+      await removeLoser(writable.token).expect(204, '');
       expect(await seating.workspace(who, id)).toMatchObject({
         assignments: [],
         version: 12,
@@ -773,11 +784,22 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         }),
       );
     }
+    const deleteGuest =
+      document.paths['/api/v1/integrations/guests/{guestId}'].delete;
+    expect(deleteGuest?.responses).toHaveProperty('204');
+    expect(deleteGuest?.parameters).toContainEqual(
+      expect.objectContaining({
+        in: 'path',
+        name: 'guestId',
+        required: true,
+        schema: { type: 'string', format: 'uuid' },
+      }),
+    );
     expect(paths.some((path) => path.includes('/auth/'))).toBe(false);
     expect(document.components?.securitySchemes).toHaveProperty('api-token');
   });
 
-  it('lists, reads, creates and updates guests with event-scoped API tokens', async () => {
+  it('lists, reads, creates, updates and deletes guests with event-scoped API tokens', async () => {
     const users = app.get<Repository<User>>(getRepositoryToken(User));
     const events = app.get<Repository<Event>>(getRepositoryToken(Event));
     const guests = app.get<Repository<Guest>>(getRepositoryToken(Guest));
@@ -964,6 +986,42 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         label: 'Relación exclusiva del lote',
       }),
     ).toBe(0);
+
+    const parentPath = `/api/v1/integrations/guests/${created.body.id}`;
+    const child = batch.body.items[0];
+    const remove = (path = parentPath, token = writable.token) =>
+      request(app.getHttpServer())
+        .delete(path)
+        .set('Authorization', `Bearer ${token}`);
+    await request(app.getHttpServer()).delete(parentPath).expect(401);
+    await remove(parentPath, readOnly.token)
+      .expect(403)
+      .expect(({ body }) =>
+        expect(body.code).toBe('API_TOKEN_INSUFFICIENT_PERMISSION'),
+      );
+    await remove('/api/v1/integrations/guests/invalid')
+      .expect(400)
+      .expect(({ body }) => expect(body.code).toBe('VALIDATION_ERROR'));
+    await remove()
+      .expect(409)
+      .expect(({ body }) =>
+        expect(body).toMatchObject({
+          code: 'GUEST_HAS_CHILDREN',
+          details: { children: [{ id: child.id, name: 'Jorge' }] },
+        }),
+      );
+    await request(app.getHttpServer())
+      .patch(`/api/v1/integrations/guests/${child.id}`)
+      .set('Authorization', `Bearer ${writable.token}`)
+      .send({ parentId: null, version: child.version })
+      .expect(200);
+    await remove().expect(204, '');
+    await remove()
+      .expect(404)
+      .expect(({ body }) => expect(body.code).toBe('GUEST_NOT_FOUND'));
+    expect(await guests.findOneByOrFail({ id: child.id })).toMatchObject({
+      parentId: null,
+    });
 
     await apiTokens.revoke(owner.id, event.id, writable.id);
     await request(app.getHttpServer())

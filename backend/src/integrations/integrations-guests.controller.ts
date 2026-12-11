@@ -2,7 +2,9 @@ import { SeatingService } from '../seating/seating.service';
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
@@ -15,6 +17,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
@@ -247,5 +250,44 @@ export class IntegrationsGuestsController {
       await this.guests.updateForEvent(token.eventId, guestId, dto),
       (await this.seating.guestSeating(token.eventId, [guestId])).get(guestId),
     );
+  }
+
+  @Delete('guests/:guestId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Eliminar un invitado',
+    description:
+      'Requiere un token `read_write` del evento. Reasigna los invitados que tengan este ID como `parentId` antes de eliminarlo.',
+  })
+  @ApiParam({ name: 'guestId', schema: { type: 'string', format: 'uuid' } })
+  @ApiNoContentResponse({ description: 'Invitado eliminado.' })
+  @ApiResponse({
+    status: 400,
+    type: IntegrationErrorDto,
+    description: 'UUID inválido.',
+  })
+  @ApiResponse({ status: 401, type: IntegrationErrorDto })
+  @ApiResponse({
+    status: 403,
+    type: IntegrationErrorDto,
+    description: 'El token es de sólo lectura.',
+  })
+  @ApiResponse({
+    status: 404,
+    type: IntegrationErrorDto,
+    description: 'El invitado no existe en el evento del token.',
+  })
+  @ApiResponse({
+    status: 409,
+    type: IntegrationErrorDto,
+    description: 'GUEST_HAS_CHILDREN. Reasigna a los invitados relacionados.',
+  })
+  @ApiResponse({ status: 429, type: IntegrationErrorDto })
+  async remove(
+    @CurrentApiToken() token: ApiTokenPrincipal,
+    @Param('guestId', ParseUUIDPipe) guestId: string,
+  ): Promise<void> {
+    this.apiTokens.requireWrite(token);
+    await this.guests.removeForEvent(token.eventId, guestId);
   }
 }
