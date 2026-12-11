@@ -2,6 +2,7 @@ import { Transform, TransformFnParams, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsEmail,
   IsEnum,
   IsIn,
@@ -113,6 +114,9 @@ export class CreateGuestDto extends GuestCompanionsDto {
   })
   relationLabel?: string;
   @IsOptional() @IsEnum(GuestSide) invitedBySide?: GuestSide | null;
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  invitationSent?: boolean;
   @IsOptional() @IsEnum(RsvpStatus) rsvp?: RsvpStatus;
   @IsOptional() @IsString() dietary?: string;
   @IsOptional() @IsString() notes?: string;
@@ -149,6 +153,9 @@ export class UpdateGuestDto extends GuestCompanionsDto {
   })
   relationLabel?: string;
   @IsOptional() @IsEnum(GuestSide) invitedBySide?: GuestSide | null;
+  @ValidateIf((_, value: unknown) => value !== undefined)
+  @IsBoolean()
+  invitationSent?: boolean;
   @IsOptional() @IsEnum(RsvpStatus) rsvp?: RsvpStatus;
   @IsOptional() @IsString() dietary?: string | null;
   @IsOptional() @IsString() notes?: string | null;

@@ -57,6 +57,7 @@ const guestFields = [
   ['groupName', 'string', 'Grupo utilizado para organizar la lista.'],
   ['relationLabel', 'string', 'Relación en texto, por ejemplo “Amistad”.'],
   ['invitedBySide', 'groom | bride | null', 'Lado de la invitación cuando aplica.'],
+  ['invitationSent', 'boolean', 'Indica si la invitación ya se envió; se marca manualmente.'],
   ['rsvp', 'pending | confirmed | declined', 'Estado de confirmación.'],
   ['companions', 'number', 'Número de acompañantes, entre 0 y 20.'],
   [
@@ -82,7 +83,7 @@ const listParameters = [
   ['search', 'string', '—', 'Busca parcialmente en nombre, correo o teléfono.'],
   ['rsvp', 'enum', '—', 'Filtra por pending, confirmed o declined.'],
   ['group', 'string', '—', 'Filtra por el nombre exacto del grupo.'],
-  ['sort', 'enum', 'name', 'name, groupName, rsvp o createdAt.'],
+  ['sort', 'enum', 'name', 'name, groupName, relationLabel, invitedBySide, invitationSent, rsvp, companions o createdAt.'],
   ['direction', 'enum', 'asc', 'asc o desc.'],
 ]
 
@@ -107,6 +108,7 @@ const guestExample = JSON.stringify(
     groupName: 'Amistades',
     relationLabel: 'Amistad',
     invitedBySide: 'bride',
+    invitationSent: true,
     rsvp: 'confirmed',
     companions: 1,
     companionNames: ['María López'],

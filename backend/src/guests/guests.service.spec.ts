@@ -54,7 +54,22 @@ describe('GuestsService', () => {
     });
 
     expect(repository.create).toHaveBeenCalledWith(
-      expect.objectContaining({ email: null, phone: null }),
+      expect.objectContaining({ email: null, phone: null, invitationSent: false }),
+    );
+  });
+
+  it('updates the invitation status without changing it on unrelated edits', async () => {
+    repository.findOne.mockResolvedValue({
+      id: 'guest-1', eventId: 'event-1', version: 1, invitationSent: true,
+    });
+    await service.update('user-1', 'event-1', 'guest-1', { invitationSent: false, version: 1 });
+    expect(repository.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'guest-1', version: 1 }),
+      expect.objectContaining({ invitationSent: false }),
+    );
+    await service.update('user-1', 'event-1', 'guest-1', { name: 'Ana Pérez' });
+    expect(repository.update).toHaveBeenLastCalledWith(
+      expect.anything(), expect.objectContaining({ invitationSent: false }),
     );
   });
 

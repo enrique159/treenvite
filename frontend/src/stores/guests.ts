@@ -11,6 +11,7 @@ export interface GuestPayload {
   groupName?: string
   relationLabel?: string
   invitedBySide?: GuestSide | null
+  invitationSent?: boolean
   rsvp?: RsvpStatus
   companions?: number
   companionNames?: string[]

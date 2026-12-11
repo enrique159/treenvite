@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { CheckCircle2, Download, Plus, Search, UserPlus, Users, UsersRound } from '@lucide/vue'
+import { CheckCircle2, Columns3, Download, Plus, Search, UserPlus, Users, UsersRound } from '@lucide/vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import EventHeader from '../../components/EventHeader.vue'
 import GuestFormModal from '../../components/GuestFormModal.vue'
 import GuestTable from '../../components/GuestTable.vue'
 import { useEventContext } from '../../composables/useEventContext'
+import { GUEST_TABLE_COLUMNS } from '../../constants/guest-table-columns'
 import { ApiError, downloadCsv } from '../../services/api'
 import { useGuestsStore, type GuestPayload } from '../../stores/guests'
 import { useToastsStore } from '../../stores/toasts'
@@ -18,6 +19,14 @@ const search = ref('')
 const rsvp = ref<'all' | RsvpStatus>('all')
 const sort = ref('name')
 const direction = ref<'ASC' | 'DESC'>('ASC')
+const hiddenColumns = ref<string[]>([])
+const savingInvitations = ref<string[]>([])
+const toggleableColumns = GUEST_TABLE_COLUMNS.filter((column) => column.key !== 'name')
+function toggleColumn(key: string): void {
+  hiddenColumns.value = hiddenColumns.value.includes(key)
+    ? hiddenColumns.value.filter((hidden) => hidden !== key)
+    : [...hiddenColumns.value, key]
+}
 const page = ref(1)
 const modal = ref(false)
 const selected = ref<Guest | null>(null)
@@ -75,6 +84,17 @@ async function quickAdd(payload: GuestPayload): Promise<void> {
   // Alta rápida: se agrega al final de la lista sin recargar, para que el
   // invitado nuevo quede hasta abajo y el foco no se pierda en la fila fija.
   await guests.create(eventId.value, payload)
+}
+async function changeInvitation(guest: Guest, invitationSent: boolean): Promise<void> {
+  if (savingInvitations.value.includes(guest.id) || event.value?.role === 'viewer') return
+  savingInvitations.value = [...savingInvitations.value, guest.id]
+  try {
+    await guests.update(eventId.value, guest.id, { invitationSent, version: guest.version })
+  } catch (cause) {
+    toasts.error(cause instanceof ApiError ? cause.message : 'No pudimos actualizar la invitación')
+  } finally {
+    savingInvitations.value = savingInvitations.value.filter((id) => id !== guest.id)
+  }
 }
 async function save(payload: GuestPayload) {
   busy.value = true
@@ -166,7 +186,7 @@ async function exportGuests() {
         </div>
       </section>
       <section class="overflow-hidden rounded-xl border border-base-300 bg-base-100">
-        <div class="grid grid-cols-2 items-center gap-3 border-b border-base-300 p-4 sm:flex">
+        <div class="grid grid-cols-2 items-center gap-3 border-b border-base-300 p-4 sm:flex sm:flex-wrap lg:flex-nowrap">
           <label class="input col-span-2 flex w-full items-center gap-2 sm:min-w-56 sm:flex-1"
             ><Search class="size-4 opacity-40" /><input
               v-model="search"
@@ -177,7 +197,25 @@ async function exportGuests() {
             <option value="confirmed">Confirmados</option>
             <option value="pending">Pendientes</option>
             <option value="declined">No asisten</option></select
-          ><button class="btn btn-outline w-full sm:w-auto" @click="exportGuests">
+          ><details class="dropdown dropdown-end hidden sm:block">
+            <summary class="btn btn-outline" aria-label="Mostrar u ocultar columnas">
+              <Columns3 class="size-4" aria-hidden="true" />Columnas
+            </summary>
+            <ul class="dropdown-content menu z-20 w-56 rounded-box border border-base-300 bg-base-100 p-2 shadow-lg">
+              <li v-for="column in toggleableColumns" :key="column.key">
+                <label class="label cursor-pointer gap-2">
+                  <input
+                    type="checkbox"
+                    class="checkbox checkbox-sm"
+                    :checked="!hiddenColumns.includes(column.key)"
+                    :aria-label="`Mostrar columna ${column.label}`"
+                    @change="toggleColumn(column.key)"
+                  />
+                  <span>{{ column.label }}</span>
+                </label>
+              </li>
+            </ul>
+          </details><button class="btn btn-outline w-full sm:w-auto" @click="exportGuests">
             <Download class="size-4" /><span>Exportar</span></button
           ><button class="btn btn-primary w-full sm:w-auto" @click="open()"><Plus class="size-4" />Agregar</button>
         </div>
@@ -188,9 +226,13 @@ async function exportGuests() {
           :relation-options="guests.relationSuggestions"
           :sort="sort"
           :direction="direction"
+          :hidden-columns="hiddenColumns"
+          :saving-invitations="savingInvitations"
+          :can-edit-invitations="event.role !== 'viewer'"
           :on-quick-add="quickAdd"
           @edit="open"
           @sort-change="changeSort"
+          @invitation-change="changeInvitation"
         />
         <div v-if="!guests.loading && !guests.items.length" class="grid min-h-64 place-items-center text-center">
           <div class="px-6 py-12">

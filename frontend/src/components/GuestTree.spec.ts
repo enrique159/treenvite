@@ -21,6 +21,7 @@ const guest = (id: string, parentId: string | null): Guest => ({
   groupName: 'Familia',
   relationLabel: 'Familiar',
   invitedBySide: null,
+  invitationSent: false,
   rsvp: 'pending',
   companions: 0,
   dietary: null,

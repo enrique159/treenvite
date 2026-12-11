@@ -130,6 +130,7 @@ describe('GuestFormModal', () => {
       groupName: 'Familia',
       relationLabel: 'Invitado/a',
       invitedBySide: null,
+      invitationSent: false,
       rsvp: 'pending',
       companions: 2,
       dietary: null,

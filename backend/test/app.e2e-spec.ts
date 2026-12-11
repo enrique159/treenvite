@@ -198,6 +198,8 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         name: 'Invitada',
         parentId: organizer.id,
       });
+      expect(guest.invitationSent).toBe(false);
+      expect((await guests.getForEvent(event.id, guest.id)).invitationSent).toBe(false);
       expect(guest.avatar).toEqual({
         mode: 'initials',
         color: expect.stringMatching(/^#[A-F0-9]{6}$/),
@@ -246,6 +248,13 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         avatar,
         treePosition: position,
       });
+      await expect(
+        guests.update(viewer.id, event.id, guest.id, { invitationSent: true }),
+      ).rejects.toMatchObject({ status: 403 });
+      const sent = await guests.update(owner.id, event.id, guest.id, { invitationSent: true });
+      expect((await guests.getForEvent(event.id, guest.id)).invitationSent).toBe(true);
+      await guests.update(owner.id, event.id, guest.id, { invitationSent: false, version: sent.version });
+      expect((await guests.getForEvent(event.id, guest.id)).invitationSent).toBe(false);
     } finally {
       await guestRows.update({ eventId: event.id }, { parentId: null });
       await eventRows.delete(event.id);

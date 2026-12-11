@@ -76,6 +76,9 @@ export class Guest {
   @Column({ type: 'varchar', length: 20, nullable: true })
   invitedBySide: GuestSide | null;
 
+  @Column({ type: 'boolean', default: false })
+  invitationSent: boolean;
+
   @Index()
   @Column({ type: 'varchar', length: 20, default: RsvpStatus.PENDING })
   rsvp: RsvpStatus;

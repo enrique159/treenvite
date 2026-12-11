@@ -13,6 +13,7 @@ const guest: Guest = {
   groupName: 'Familia',
   relationLabel: 'Anfitriona',
   invitedBySide: 'bride',
+  invitationSent: false,
   rsvp: 'confirmed',
   companions: 1,
   dietary: null,
@@ -77,11 +78,34 @@ describe('GuestTable', () => {
     expect(wrapper.find('th[aria-sort="descending"]').text()).toContain('Confirmación')
   })
 
-  it('hides a column and its quick row cell from the columns menu', async () => {
+  it('requests an invitation status change without opening the guest', async () => {
+    const wrapper = mount(GuestTable, { props: { guests: [guest] } })
+    const checkbox = wrapper.find('tbody input[aria-label="Invitación enviada a Ana Torres"]')
+    expect((checkbox.element as HTMLInputElement).checked).toBe(false)
+    await checkbox.trigger('click')
+    expect(wrapper.emitted('invitationChange')?.[0]).toEqual([guest, true])
+    expect(wrapper.emitted('edit')).toBeUndefined()
+    await wrapper.setProps({ guests: [{ ...guest, invitationSent: true }] })
+    expect((checkbox.element as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('places the invitation icon and checkbox before the actions column', () => {
+    const wrapper = mount(GuestTable, { props: { guests: [guest], onQuickAdd: vi.fn() } })
+    const headers = wrapper.findAll('thead th')
+    const header = headers[headers.length - 2]!
+    expect(header.find('button').attributes('data-tip')).toBe('Invitación enviada')
+    expect(header.find('button[aria-label="Ordenar por invitación enviada"] svg').exists()).toBe(true)
+    const cells = wrapper.findAll('tbody tr:first-child td')
+    expect(cells[cells.length - 2]!.find('input[type="checkbox"]').exists()).toBe(true)
+    const footerCells = wrapper.findAll('tfoot td')
+    expect(footerCells).toHaveLength(headers.length)
+  })
+
+  it('hides a column and its quick row cell when requested', async () => {
     const onQuickAdd = vi.fn()
     const wrapper = mount(GuestTable, { props: { guests: [guest], onQuickAdd } })
     expect(wrapper.find('thead').text()).toContain('Grupo')
-    await wrapper.find('input[aria-label="Mostrar columna Grupo"]').setValue(false)
+    await wrapper.setProps({ hiddenColumns: ['groupName'] })
     expect(wrapper.find('thead').text()).not.toContain('Grupo')
     expect(wrapper.find('tbody').text()).not.toContain('Familia')
     expect(wrapper.find('tfoot input[aria-label="Grupo del nuevo invitado"]').exists()).toBe(false)

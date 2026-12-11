@@ -129,6 +129,7 @@ export class GuestsService implements OnApplicationBootstrap {
       'groupName',
       'relationLabel',
       'invitedBySide',
+      'invitationSent',
       'rsvp',
       'companions',
       'createdAt',
@@ -297,6 +298,7 @@ export class GuestsService implements OnApplicationBootstrap {
         groupName: dto.groupName?.trim() ?? 'Sin grupo',
         relationLabel,
         invitedBySide: dto.invitedBySide ?? null,
+        invitationSent: dto.invitationSent ?? false,
         rsvp: dto.rsvp ?? RsvpStatus.PENDING,
         companions,
         companionNames,
@@ -353,6 +355,8 @@ export class GuestsService implements OnApplicationBootstrap {
       );
     if (dto.invitedBySide !== undefined)
       guest.invitedBySide = dto.invitedBySide;
+    if (dto.invitationSent !== undefined)
+      guest.invitationSent = dto.invitationSent;
     if (dto.rsvp !== undefined) guest.rsvp = dto.rsvp;
     if (dto.dietary !== undefined) guest.dietary = dto.dietary?.trim() ?? null;
     if (dto.notes !== undefined) guest.notes = dto.notes?.trim() ?? null;
@@ -367,6 +371,7 @@ export class GuestsService implements OnApplicationBootstrap {
           groupName: guest.groupName,
           relationLabel: guest.relationLabel,
           invitedBySide: guest.invitedBySide,
+          invitationSent: guest.invitationSent,
           rsvp: guest.rsvp,
           companions,
           companionNames,
@@ -453,6 +458,7 @@ export class GuestsService implements OnApplicationBootstrap {
             ? 'Novia'
             : '',
         status[guest.rsvp],
+        guest.invitationSent ? 'Sí' : 'No',
         guest.companions,
         guest.dietary,
         guest.notes,
@@ -460,7 +466,7 @@ export class GuestsService implements OnApplicationBootstrap {
         .map(escape)
         .join(','),
     );
-    return `\uFEFF${['Nombre', 'Correo', 'Teléfono', 'Grupo', 'Relación', 'Por parte de', 'Confirmación', 'Acompañantes', 'Alimentación', 'Notas'].map(escape).join(',')}\n${rows.join('\n')}`;
+    return `\uFEFF${['Nombre', 'Correo', 'Teléfono', 'Grupo', 'Relación', 'Por parte de', 'Confirmación', 'Invitación enviada', 'Acompañantes', 'Alimentación', 'Notas'].map(escape).join(',')}\n${rows.join('\n')}`;
   }
 
   async guestLinks(userId: string, eventId: string, baseUrl: string) {

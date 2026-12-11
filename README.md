@@ -24,6 +24,8 @@ yarn start:dev
 
 La API queda en `http://localhost:3000/api/v1`. La documentación pública para integraciones forma parte del frontend en `/documentacion/api`; Swagger se conserva únicamente para inspección interna durante desarrollo en `http://localhost:3000/api/internal-docs`. TypeORM usa `synchronize: true`; no existen migraciones y el esquema se ajusta automáticamente al iniciar. Usa una base respaldada al cambiar entidades.
 
+El estado `invitationSent` de cada invitado indica si ya se le envió una invitación; se marca manualmente y no envía mensajes. La nueva columna se inicializa en `false` para invitados existentes y nuevos. Respalda y valida la base de desarrollo antes de iniciar esta versión, ya que TypeORM actualizará el esquema automáticamente.
+
 Configura `API_TOKEN_PEPPER` con un valor aleatorio de al menos 32 caracteres antes de iniciar. Los propietarios pueden crear tokens ligados a un evento desde su pestaña **API**. Las integraciones usan `Authorization: Bearer tv_api_...` contra `/api/v1/integrations/guests`; los secretos se muestran una sola vez y están pensados exclusivamente para comunicación servidor a servidor.
 
 Verificación:

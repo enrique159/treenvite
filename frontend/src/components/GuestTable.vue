@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, Columns3, MoreHorizontal, Plus } from '@lucide/vue'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, MoreHorizontal, Plus, Send } from '@lucide/vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { GUEST_GROUP_OPTIONS } from '../constants/guest-options'
+import { GUEST_TABLE_COLUMNS } from '../constants/guest-table-columns'
 import { ApiError } from '../services/api'
 import type { GuestPayload } from '../stores/guests'
 import type { Guest, GuestSide, RsvpStatus } from '../types'
@@ -14,37 +15,21 @@ const props = withDefaults(
     relationOptions?: string[]
     sort?: string
     direction?: 'ASC' | 'DESC'
+    hiddenColumns?: string[]
+    savingInvitations?: string[]
+    canEditInvitations?: boolean
     onQuickAdd?: (payload: GuestPayload) => Promise<unknown>
   }>(),
-  { loading: false, relationOptions: () => [], sort: 'name', direction: 'ASC', onQuickAdd: undefined },
+  { loading: false, relationOptions: () => [], sort: 'name', direction: 'ASC', hiddenColumns: () => [], savingInvitations: () => [], canEditInvitations: true, onQuickAdd: undefined },
 )
-const emit = defineEmits<{ edit: [guest: Guest]; sortChange: [field: string] }>()
+const emit = defineEmits<{ edit: [guest: Guest]; sortChange: [field: string]; invitationChange: [guest: Guest, invitationSent: boolean] }>()
 const status: Record<RsvpStatus, string> = { confirmed: 'Confirmado', pending: 'Pendiente', declined: 'No asiste' }
 const side = { groom: 'Novio', bride: 'Novia' } as const
 
-interface TableColumn {
-  key: 'name' | 'groupName' | 'relationLabel' | 'invitedBySide' | 'rsvp' | 'companions'
-  label: string
-}
-const columns: TableColumn[] = [
-  { key: 'name', label: 'Invitado' },
-  { key: 'groupName', label: 'Grupo' },
-  { key: 'relationLabel', label: 'Relación' },
-  { key: 'invitedBySide', label: 'Por parte de' },
-  { key: 'rsvp', label: 'Confirmación' },
-  { key: 'companions', label: 'Personas' },
-]
-const toggleableColumns = columns.filter((column) => column.key !== 'name')
-const hiddenColumns = ref<string[]>([])
-const visibleColumns = computed(() => columns.filter((column) => !hiddenColumns.value.includes(column.key)))
+const visibleColumns = computed(() => GUEST_TABLE_COLUMNS.filter((column) => !props.hiddenColumns.includes(column.key)))
 const expandColspan = computed(() => visibleColumns.value.length + 1)
 function isColumnVisible(key: string): boolean {
-  return !hiddenColumns.value.includes(key)
-}
-function toggleColumn(key: string): void {
-  hiddenColumns.value = isColumnVisible(key)
-    ? [...hiddenColumns.value, key]
-    : hiddenColumns.value.filter((hidden) => hidden !== key)
+  return !props.hiddenColumns.includes(key)
 }
 function sortAria(key: string): 'ascending' | 'descending' | 'none' {
   if (props.sort !== key) return 'none'
@@ -171,31 +156,42 @@ watch(
   </div>
   <div v-else>
     <div class="grid gap-1.5 p-2 sm:hidden">
-      <button
-        v-for="guest in guests"
-        :key="guest.id"
-        class="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-base-300 bg-base-100 px-2.5 py-2 text-left transition hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        @click="emit('edit', guest)"
-      >
-        <GuestAvatar :name="guest.name" :avatar="guest.avatar" size="sm" />
-        <span class="min-w-0">
-          <strong class="block truncate text-sm leading-tight">{{ guest.name }}</strong>
-          <span class="block truncate text-xs opacity-55"
-            >{{ guest.relationLabel }} · {{ guest.groupName }} · {{ guest.companions + 1 }} pers.</span
-          >
-        </span>
-        <span
-          class="badge badge-sm"
-          :class="
-            guest.rsvp === 'confirmed'
-              ? 'badge-success badge-soft'
-              : guest.rsvp === 'pending'
-                ? 'badge-warning badge-soft'
-                : 'badge-error badge-soft'
-          "
-          >{{ status[guest.rsvp] }}</span
+      <div v-for="guest in guests" :key="guest.id" class="rounded-lg border border-base-300 bg-base-100">
+        <button
+          class="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2.5 py-2 text-left transition hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          @click="emit('edit', guest)"
         >
-      </button>
+          <GuestAvatar :name="guest.name" :avatar="guest.avatar" size="sm" />
+          <span class="min-w-0">
+            <strong class="block truncate text-sm leading-tight">{{ guest.name }}</strong>
+            <span class="block truncate text-xs opacity-55"
+              >{{ guest.relationLabel }} · {{ guest.groupName }} · {{ guest.companions + 1 }} pers.</span
+            >
+          </span>
+          <span
+            class="badge badge-sm"
+            :class="
+              guest.rsvp === 'confirmed'
+                ? 'badge-success badge-soft'
+                : guest.rsvp === 'pending'
+                  ? 'badge-warning badge-soft'
+                  : 'badge-error badge-soft'
+            "
+            >{{ status[guest.rsvp] }}</span
+          >
+        </button>
+        <label class="flex items-center gap-2 border-t border-base-300 px-3 py-2 text-xs">
+          <input
+            type="checkbox"
+            class="checkbox checkbox-sm"
+            :checked="guest.invitationSent"
+            :disabled="!canEditInvitations || savingInvitations.includes(guest.id)"
+            :aria-label="`Invitación enviada a ${guest.name}`"
+            @click.prevent="emit('invitationChange', guest, !guest.invitationSent)"
+          />
+          Invitado
+        </label>
+      </div>
       <form v-if="onQuickAdd" class="flex gap-2" @submit.prevent="submitQuick($event.target)">
         <input
           ref="mobileNameInput"
@@ -219,27 +215,6 @@ watch(
       </form>
       <p v-if="onQuickAdd && quickError" class="px-1 text-xs text-error" role="alert">{{ quickError }}</p>
     </div>
-    <div class="hidden justify-end px-2 pb-2 sm:flex">
-      <details class="dropdown dropdown-end">
-        <summary class="btn btn-outline btn-sm" aria-label="Mostrar u ocultar columnas">
-          <Columns3 class="size-4" aria-hidden="true" />Columnas
-        </summary>
-        <ul class="dropdown-content menu z-20 w-56 rounded-box bg-base-100 p-2 shadow">
-          <li v-for="column in toggleableColumns" :key="column.key">
-            <label class="label cursor-pointer gap-2">
-              <input
-                type="checkbox"
-                class="checkbox checkbox-sm"
-                :checked="isColumnVisible(column.key)"
-                :aria-label="`Mostrar columna ${column.label}`"
-                @change="toggleColumn(column.key)"
-              />
-              <span class="label-text">{{ column.label }}</span>
-            </label>
-          </li>
-        </ul>
-      </details>
-    </div>
     <div ref="scrollEl" class="hidden max-h-[60vh] overflow-auto sm:block">
       <table class="table">
         <thead class="sticky top-0 z-10 bg-base-100">
@@ -249,16 +224,18 @@ watch(
               v-for="column in visibleColumns"
               :key="column.key"
               :aria-sort="sortAria(column.key)"
-              :class="{ 'text-right': column.key === 'companions' }"
+              :class="{ 'text-right': column.key === 'companions', 'text-center': column.key === 'invitationSent' }"
             >
               <button
                 type="button"
                 class="inline-flex items-center gap-1 font-bold hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                :class="{ 'flex-row-reverse': column.key === 'companions' }"
-                :aria-label="`Ordenar por ${column.label}`"
+                :class="{ 'flex-row-reverse': column.key === 'companions', 'tooltip tooltip-bottom': column.key === 'invitationSent' }"
+                :data-tip="column.key === 'invitationSent' ? 'Invitación enviada' : undefined"
+                :aria-label="`Ordenar por ${column.key === 'invitationSent' ? 'invitación enviada' : column.label}`"
                 @click="emit('sortChange', column.key)"
               >
-                {{ column.label }}
+                <Send v-if="column.key === 'invitationSent'" class="size-4" aria-hidden="true" />
+                <template v-else>{{ column.label }}</template>
                 <ArrowUp
                   v-if="props.sort === column.key && props.direction === 'ASC'"
                   class="size-3.5"
@@ -323,6 +300,16 @@ watch(
               <td v-if="isColumnVisible('companions')" class="text-right">
                 <span class="font-semibold">{{ guest.companions + 1 }}</span>
                 <span v-if="guest.companions > 0" class="ml-1 text-xs opacity-55">(+{{ guest.companions }})</span>
+              </td>
+              <td v-if="isColumnVisible('invitationSent')" class="text-center">
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-sm"
+                  :checked="guest.invitationSent"
+                  :disabled="!canEditInvitations || savingInvitations.includes(guest.id)"
+                  :aria-label="`Invitación enviada a ${guest.name}`"
+                  @click.stop.prevent="emit('invitationChange', guest, !guest.invitationSent)"
+                />
               </td>
               <td>
                 <button
@@ -428,6 +415,7 @@ watch(
                 @keydown.enter="submitQuick($event.target)"
               />
             </td>
+            <td v-if="isColumnVisible('invitationSent')"></td>
             <td>
               <button
                 class="btn btn-primary btn-sm btn-square"
