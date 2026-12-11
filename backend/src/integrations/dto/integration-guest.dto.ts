@@ -2,11 +2,14 @@ import { GuestSeating } from '../../seating/seating.dto';
 import { Transform, TransformFnParams, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
+  IsByteLength,
   IsEmail,
   IsEnum,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -16,6 +19,7 @@ import {
   MaxLength,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { GuestSide, RsvpStatus } from '../../common/domain.enums';
@@ -85,17 +89,16 @@ export class IntegrationGuestListQueryDto {
   direction = 'asc';
 }
 
-export class IntegrationUpdateGuestDto {
-  @ApiPropertyOptional({ minLength: 2, maxLength: 160, example: 'Ana Pérez' })
-  @IsOptional()
-  @IsString()
-  @Length(2, 160)
-  name?: string;
-
-  @ApiPropertyOptional({ nullable: true, example: 'ana@example.com' })
+class IntegrationGuestFieldsDto {
+  @ApiPropertyOptional({
+    nullable: true,
+    maxLength: 190,
+    example: 'ana@example.com',
+  })
   @Transform(emptyContactToNull)
   @IsOptional()
   @IsEmail()
+  @MaxLength(190)
   email?: string | null;
 
   @ApiPropertyOptional({ nullable: true, example: '6691234567' })
@@ -157,6 +160,7 @@ export class IntegrationUpdateGuestDto {
   @ApiPropertyOptional({ nullable: true, example: 'Vegetariana' })
   @IsOptional()
   @IsString()
+  @IsByteLength(0, 65535)
   dietary?: string | null;
 
   @ApiPropertyOptional({
@@ -165,16 +169,53 @@ export class IntegrationUpdateGuestDto {
   })
   @IsOptional()
   @IsString()
+  @IsByteLength(0, 65535)
   notes?: string | null;
 
   @ApiPropertyOptional({
     format: 'uuid',
     nullable: true,
-    description: 'Invitado padre en el árbol; null elimina la relación.',
+    description:
+      'Invitado padre del mismo evento. Usa null para dejarlo sin padre.',
   })
   @IsOptional()
   @IsUUID()
   parentId?: string | null;
+}
+
+export class IntegrationCreateGuestDto extends IntegrationGuestFieldsDto {
+  @ApiProperty({ minLength: 2, maxLength: 160, example: 'Ana Pérez' })
+  @Transform(({ value }: TransformFnParams): unknown =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @Length(2, 160)
+  name: string;
+}
+
+const maxIntegrationBatchSize = 100;
+
+export class IntegrationCreateGuestBatchDto {
+  @ApiProperty({
+    type: [IntegrationCreateGuestDto],
+    minItems: 1,
+    maxItems: maxIntegrationBatchSize,
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(maxIntegrationBatchSize)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => IntegrationCreateGuestDto)
+  guests: IntegrationCreateGuestDto[];
+}
+
+export class IntegrationUpdateGuestDto extends IntegrationGuestFieldsDto {
+  @ApiPropertyOptional({ minLength: 2, maxLength: 160, example: 'Ana Pérez' })
+  @IsOptional()
+  @IsString()
+  @Length(2, 160)
+  name?: string;
 
   @ApiProperty({
     minimum: 1,
@@ -224,6 +265,11 @@ export class IntegrationGuestPageDto {
   @ApiProperty({ example: 50 }) limit: number;
   @ApiProperty({ example: 125 }) total: number;
   @ApiProperty({ example: 3 }) totalPages: number;
+}
+
+export class IntegrationCreatedGuestsDto {
+  @ApiProperty({ type: [IntegrationGuestResponseDto] })
+  items: IntegrationGuestResponseDto[];
 }
 
 export class IntegrationErrorDto {

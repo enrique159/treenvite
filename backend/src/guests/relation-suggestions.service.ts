@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
 import { ApiException } from '../common/api-exception';
 import { EventRole } from '../common/domain.enums';
 import { EventAccessService } from '../events/event-access.service';
@@ -59,7 +59,13 @@ export class RelationSuggestionsService implements OnModuleInit {
     return suggestions.map((suggestion) => suggestion.label);
   }
 
-  async resolve(eventId: string, value: string): Promise<string> {
+  async resolve(
+    eventId: string,
+    value: string,
+    manager?: EntityManager,
+  ): Promise<string> {
+    const repository =
+      manager?.getRepository(RelationSuggestion) ?? this.suggestions;
     let label: string;
     let normalizedLabel: string;
     try {
@@ -73,7 +79,7 @@ export class RelationSuggestionsService implements OnModuleInit {
       );
     }
 
-    const existing = await this.suggestions.findOne({
+    const existing = await repository.findOne({
       where: [
         { scopeKey: DEFAULT_SCOPE, normalizedLabel },
         { scopeKey: eventId, normalizedLabel },
@@ -83,8 +89,8 @@ export class RelationSuggestionsService implements OnModuleInit {
     if (existing) return existing.label;
 
     try {
-      const suggestion = await this.suggestions.save(
-        this.suggestions.create({
+      const suggestion = await repository.save(
+        repository.create({
           eventId,
           scopeKey: eventId,
           label,
@@ -94,7 +100,7 @@ export class RelationSuggestionsService implements OnModuleInit {
       );
       return suggestion.label;
     } catch (cause) {
-      const concurrent = await this.suggestions.findOne({
+      const concurrent = await repository.findOne({
         where: { scopeKey: eventId, normalizedLabel },
       });
       if (concurrent) return concurrent.label;

@@ -5,15 +5,19 @@ import {
   Get,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Patch,
+  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBody,
+  ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -24,6 +28,9 @@ import type { ApiTokenPrincipal } from '../api-tokens/current-api-token.decorato
 import { ApiException } from '../common/api-exception';
 import { GuestsService } from '../guests/guests.service';
 import {
+  IntegrationCreatedGuestsDto,
+  IntegrationCreateGuestBatchDto,
+  IntegrationCreateGuestDto,
   IntegrationErrorDto,
   IntegrationGuestListQueryDto,
   IntegrationGuestPageDto,
@@ -34,7 +41,7 @@ import {
 
 @ApiTags('Invitados')
 @ApiBearerAuth('api-token')
-@Controller('integrations/guests')
+@Controller('integrations')
 @UseGuards(ApiTokenGuard)
 export class IntegrationsGuestsController {
   constructor(
@@ -43,7 +50,91 @@ export class IntegrationsGuestsController {
     private readonly apiTokens: ApiTokensService,
   ) {}
 
-  @Get()
+  @Post('events/:eventId/guests')
+  @ApiOperation({
+    summary: 'Crear un invitado',
+    description:
+      'Requiere un token `read_write` del evento indicado. Sólo `name` es obligatorio.',
+  })
+  @ApiParam({ name: 'eventId', schema: { type: 'string', format: 'uuid' } })
+  @ApiCreatedResponse({ type: IntegrationGuestResponseDto })
+  @ApiResponse({
+    status: 400,
+    type: IntegrationErrorDto,
+    description: 'Ruta o invitado inválido.',
+  })
+  @ApiResponse({ status: 401, type: IntegrationErrorDto })
+  @ApiResponse({
+    status: 403,
+    type: IntegrationErrorDto,
+    description: 'El token es de sólo lectura.',
+  })
+  @ApiResponse({
+    status: 404,
+    type: IntegrationErrorDto,
+    description: 'El evento está fuera del alcance del token.',
+  })
+  @ApiResponse({ status: 429, type: IntegrationErrorDto })
+  async create(
+    @CurrentApiToken() token: ApiTokenPrincipal,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Body() dto: IntegrationCreateGuestDto,
+  ): Promise<IntegrationGuestResponseDto> {
+    this.requireCreateAccess(token, eventId);
+    const [guest] = await this.guests.createManyForEvent(token.eventId, [dto]);
+    return toIntegrationGuest(guest);
+  }
+
+  @Post('events/:eventId/guests/batch')
+  @ApiOperation({
+    summary: 'Crear invitados por lote',
+    description:
+      'Requiere un token `read_write` del evento indicado. Crea de 1 a 100 invitados en una sola transacción y devuelve los resultados en el orden de la solicitud.',
+  })
+  @ApiParam({ name: 'eventId', schema: { type: 'string', format: 'uuid' } })
+  @ApiCreatedResponse({ type: IntegrationCreatedGuestsDto })
+  @ApiResponse({
+    status: 400,
+    type: IntegrationErrorDto,
+    description: 'Ruta o lote inválido.',
+  })
+  @ApiResponse({ status: 401, type: IntegrationErrorDto })
+  @ApiResponse({
+    status: 403,
+    type: IntegrationErrorDto,
+    description: 'El token es de sólo lectura.',
+  })
+  @ApiResponse({
+    status: 404,
+    type: IntegrationErrorDto,
+    description: 'El evento está fuera del alcance del token.',
+  })
+  @ApiResponse({ status: 429, type: IntegrationErrorDto })
+  async createBatch(
+    @CurrentApiToken() token: ApiTokenPrincipal,
+    @Param('eventId', ParseUUIDPipe) eventId: string,
+    @Body() dto: IntegrationCreateGuestBatchDto,
+  ): Promise<IntegrationCreatedGuestsDto> {
+    this.requireCreateAccess(token, eventId);
+    const guests = await this.guests.createManyForEvent(
+      token.eventId,
+      dto.guests,
+    );
+    return { items: guests.map((guest) => toIntegrationGuest(guest)) };
+  }
+
+  private requireCreateAccess(token: ApiTokenPrincipal, eventId: string): void {
+    this.apiTokens.requireWrite(token);
+    if (token.eventId.toLowerCase() !== eventId.toLowerCase()) {
+      throw new ApiException(
+        HttpStatus.NOT_FOUND,
+        'EVENT_NOT_FOUND',
+        'El evento no existe',
+      );
+    }
+  }
+
+  @Get('guests')
   @ApiOperation({
     summary: 'Listar invitados',
     description:
@@ -80,7 +171,7 @@ export class IntegrationsGuestsController {
     };
   }
 
-  @Get(':guestId')
+  @Get('guests/:guestId')
   @ApiOperation({ summary: 'Consultar un invitado' })
   @ApiOkResponse({ type: IntegrationGuestResponseDto })
   @ApiResponse({ status: 401, type: IntegrationErrorDto })
@@ -99,7 +190,7 @@ export class IntegrationsGuestsController {
     );
   }
 
-  @Patch(':guestId')
+  @Patch('guests/:guestId')
   @ApiOperation({
     summary: 'Actualizar un invitado',
     description:

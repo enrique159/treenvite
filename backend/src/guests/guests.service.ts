@@ -9,7 +9,7 @@ import {
   type OnApplicationBootstrap,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Not, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import { ApiException } from '../common/api-exception';
 import {
   EventRole,
@@ -278,35 +278,65 @@ export class GuestsService implements OnApplicationBootstrap {
     dto: CreateGuestDto,
   ): Promise<Guest> {
     await this.access.requireRole(eventId, userId, EventRole.EDITOR);
+    return this.guests.save(await this.prepareGuest(eventId, dto));
+  }
+
+  async createManyForEvent(
+    eventId: string,
+    dtos: CreateGuestDto[],
+  ): Promise<Guest[]> {
+    return this.guests.manager.transaction(
+      'READ COMMITTED',
+      async (manager) => {
+        await lockSeatingEvent(manager, eventId);
+        const guests: Guest[] = [];
+        for (const dto of dtos) {
+          guests.push(await this.prepareGuest(eventId, dto, manager));
+        }
+        return manager.getRepository(Guest).save(guests);
+      },
+    );
+  }
+
+  private async prepareGuest(
+    eventId: string,
+    dto: CreateGuestDto,
+    manager?: EntityManager,
+  ): Promise<Guest> {
+    const repository = manager?.getRepository(Guest) ?? this.guests;
     const companions = dto.companions ?? 0;
     const companionNames = resolveCompanionNames(
       companions,
       dto.companionNames,
     );
-    await this.validateParent(eventId, dto.parentId ?? null);
+    await this.validateParent(
+      eventId,
+      dto.parentId ?? null,
+      undefined,
+      repository,
+    );
     const relationLabel = await this.relationSuggestions.resolve(
       eventId,
       dto.relationLabel ?? 'Invitado',
+      manager,
     );
-    return this.guests.save(
-      this.guests.create({
-        eventId,
-        parentId: dto.parentId ?? null,
-        name: dto.name.trim(),
-        email: normalizeOptionalEmail(dto.email),
-        phone: normalizeOptionalContact(dto.phone),
-        groupName: dto.groupName?.trim() ?? 'Sin grupo',
-        relationLabel,
-        invitedBySide: dto.invitedBySide ?? null,
-        invitationSent: dto.invitationSent ?? false,
-        rsvp: dto.rsvp ?? RsvpStatus.PENDING,
-        companions,
-        companionNames,
-        dietary: dto.dietary?.trim() ?? null,
-        notes: dto.notes?.trim() ?? null,
-        avatar: dto.avatar ? normalizeAvatar(dto.avatar) : createGuestAvatar(),
-      }),
-    );
+    return repository.create({
+      eventId,
+      parentId: dto.parentId ?? null,
+      name: dto.name.trim(),
+      email: normalizeOptionalEmail(dto.email),
+      phone: normalizeOptionalContact(dto.phone),
+      groupName: dto.groupName?.trim() ?? 'Sin grupo',
+      relationLabel,
+      invitedBySide: dto.invitedBySide ?? null,
+      invitationSent: dto.invitationSent ?? false,
+      rsvp: dto.rsvp ?? RsvpStatus.PENDING,
+      companions,
+      companionNames,
+      dietary: dto.dietary?.trim() ?? null,
+      notes: dto.notes?.trim() ?? null,
+      avatar: dto.avatar ? normalizeAvatar(dto.avatar) : createGuestAvatar(),
+    });
   }
 
   async update(
@@ -496,6 +526,7 @@ export class GuestsService implements OnApplicationBootstrap {
     eventId: string,
     parentId: string | null,
     guestId?: string,
+    repository = this.guests,
   ): Promise<void> {
     if (!parentId) return;
     if (parentId === guestId)
@@ -504,7 +535,7 @@ export class GuestsService implements OnApplicationBootstrap {
         'GUEST_TREE_CYCLE',
         'Un invitado no puede relacionarse consigo mismo',
       );
-    let current = await this.guests.findOne({
+    let current = await repository.findOne({
       where: { id: parentId, eventId },
     });
     if (!current)
@@ -524,7 +555,7 @@ export class GuestsService implements OnApplicationBootstrap {
       }
       visited.add(current.id);
       if (!current.parentId) break;
-      current = await this.guests.findOne({
+      current = await repository.findOne({
         where: { id: current.parentId, eventId },
       });
       if (!current) break;

@@ -9,6 +9,8 @@ describe('public API documentation', () => {
   it('documents every public guest endpoint', () => {
     expect(documentation).toContain('/integrations/guests</code>')
     expect(documentation).toContain('/integrations/guests/:guestId</code>')
+    expect(documentation).toContain('/integrations/events/:eventId/guests</code>')
+    expect(documentation).toContain('/integrations/events/:eventId/guests/batch</code>')
     expect(documentation).toContain('Listar invitados')
     expect(documentation).toContain('Actualizar un invitado')
   })

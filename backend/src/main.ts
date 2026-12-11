@@ -90,6 +90,7 @@ async function bootstrap() {
       .setTitle('Treenvite API interna')
       .setVersion('1.0')
       .addCookieAuth('tv_access')
+      .addBearerAuth({ type: 'http', scheme: 'bearer' }, 'api-token')
       .build();
     SwaggerModule.setup(
       'api/internal-docs',

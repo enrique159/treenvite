@@ -7,7 +7,7 @@ import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import cookieParser from 'cookie-parser';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import request from 'supertest';
 import type { Repository } from 'typeorm';
 import { AppModule } from '../src/app.module';
@@ -28,6 +28,7 @@ import {
   UpdateGuestTreePositionDto,
 } from '../src/guests/dto/guest.dto';
 import { Guest } from '../src/guests/entities/guest.entity';
+import { RelationSuggestion } from '../src/guests/entities/relation-suggestion.entity';
 import { GuestsService } from '../src/guests/guests.service';
 import { IntegrationsModule } from '../src/integrations/integrations.module';
 import { EventMember } from '../src/members/entities/event-member.entity';
@@ -753,15 +754,30 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       expect.arrayContaining([
         '/api/v1/integrations/guests',
         '/api/v1/integrations/guests/{guestId}',
+        '/api/v1/integrations/events/{eventId}/guests',
+        '/api/v1/integrations/events/{eventId}/guests/batch',
         '/api/v1/integrations/tables',
         '/api/v1/integrations/tables/{tableId}',
       ]),
     );
+    for (const suffix of ['', '/batch']) {
+      const post =
+        document.paths[`/api/v1/integrations/events/{eventId}/guests${suffix}`]
+          .post;
+      expect(post?.responses).toHaveProperty('201');
+      expect(post?.parameters).toContainEqual(
+        expect.objectContaining({
+          in: 'path',
+          name: 'eventId',
+          required: true,
+        }),
+      );
+    }
     expect(paths.some((path) => path.includes('/auth/'))).toBe(false);
     expect(document.components?.securitySchemes).toHaveProperty('api-token');
   });
 
-  it('lists, reads and updates guests with event-scoped API tokens', async () => {
+  it('lists, reads, creates and updates guests with event-scoped API tokens', async () => {
     const users = app.get<Repository<User>>(getRepositoryToken(User));
     const events = app.get<Repository<Event>>(getRepositoryToken(Event));
     const guests = app.get<Repository<Guest>>(getRepositoryToken(Guest));
@@ -860,6 +876,94 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       .set('Authorization', `Bearer ${readOnly.token}`)
       .send({ notes: 'Sin permiso', version: updated.body.version })
       .expect(403);
+
+    const guestsPath = `/api/v1/integrations/events/${event.id}/guests`;
+    const post = (path = guestsPath, token = writable.token) =>
+      request(app.getHttpServer())
+        .post(path)
+        .set('Authorization', `Bearer ${token}`);
+    const guestInput = {
+      name: '  Nueva invitada  ',
+      email: '  NUEVA@EXAMPLE.COM  ',
+    };
+    for (const [suffix, data] of [
+      ['', guestInput],
+      ['/batch', { guests: [guestInput] }],
+    ] as const) {
+      await request(app.getHttpServer())
+        .post(guestsPath + suffix)
+        .send(data)
+        .expect(401);
+      await post(guestsPath + suffix, readOnly.token)
+        .send(data)
+        .expect(403);
+      await post(guestsPath.replace(event.id, randomUUID()) + suffix)
+        .send(data)
+        .expect(404)
+        .expect(({ body }) => expect(body.code).toBe('EVENT_NOT_FOUND'));
+    }
+    await post(guestsPath.replace(event.id, 'invalid'))
+      .send(guestInput)
+      .expect(400);
+    await post().send([guestInput]).expect(400);
+    await post().send({ name: '  ' }).expect(400);
+
+    const created = await post().send(guestInput).expect(201);
+    expect(created.body).toMatchObject({
+      eventId: event.id,
+      name: 'Nueva invitada',
+      email: 'nueva@example.com',
+      companions: 0,
+      rsvp: RsvpStatus.PENDING,
+      seating: null,
+      version: 1,
+    });
+    const batchPath = `${guestsPath}/batch`;
+    const batch = await post(batchPath)
+      .send({
+        guests: [{ name: 'Jorge', parentId: created.body.id }, { name: 'Ana' }],
+      })
+      .expect(201);
+    expect(batch.body.items).toMatchObject([
+      {
+        eventId: event.id,
+        name: 'Jorge',
+        parentId: created.body.id,
+        version: 1,
+      },
+      { eventId: event.id, name: 'Ana', parentId: null, version: 1 },
+    ]);
+    for (const invalid of [
+      [],
+      [null],
+      [[guestInput]],
+      [{ rsvp: RsvpStatus.PENDING }],
+      Array(101).fill(guestInput),
+    ]) {
+      await post(batchPath).send({ guests: invalid }).expect(400);
+    }
+    await post(batchPath)
+      .send({
+        guests: [
+          {
+            name: 'No debe persistir',
+            relationLabel: 'Relación exclusiva del lote',
+          },
+          { name: 'Padre inválido', parentId: randomUUID() },
+        ],
+      })
+      .expect(400)
+      .expect(({ body }) => expect(body.code).toBe('PARENT_NOT_IN_EVENT'));
+    expect(await guests.countBy({ eventId: event.id })).toBe(4);
+    const suggestions = app.get<Repository<RelationSuggestion>>(
+      getRepositoryToken(RelationSuggestion),
+    );
+    expect(
+      await suggestions.countBy({
+        eventId: event.id,
+        label: 'Relación exclusiva del lote',
+      }),
+    ).toBe(0);
 
     await apiTokens.revoke(owner.id, event.id, writable.id);
     await request(app.getHttpServer())

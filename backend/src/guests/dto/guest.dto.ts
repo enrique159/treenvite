@@ -118,8 +118,8 @@ export class CreateGuestDto extends GuestCompanionsDto {
   @IsBoolean()
   invitationSent?: boolean;
   @IsOptional() @IsEnum(RsvpStatus) rsvp?: RsvpStatus;
-  @IsOptional() @IsString() dietary?: string;
-  @IsOptional() @IsString() notes?: string;
+  @IsOptional() @IsString() dietary?: string | null;
+  @IsOptional() @IsString() notes?: string | null;
   @IsOptional() @IsUUID() parentId?: string | null;
 
   @ValidateIf((_, value: unknown) => value !== undefined)

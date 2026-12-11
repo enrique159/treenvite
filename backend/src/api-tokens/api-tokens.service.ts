@@ -127,7 +127,7 @@ export class ApiTokensService {
       throw new ApiException(
         HttpStatus.FORBIDDEN,
         'API_TOKEN_INSUFFICIENT_PERMISSION',
-        'El token no tiene permiso para actualizar invitados',
+        'El token no tiene permisos de escritura',
       );
     }
   }

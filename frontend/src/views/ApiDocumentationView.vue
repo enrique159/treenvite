@@ -38,6 +38,8 @@ const navigation = [
       { href: '#objeto-invitado', label: 'Objeto invitado' },
       { href: '#listar-invitados', label: 'Listar invitados', method: 'GET' },
       { href: '#consultar-invitado', label: 'Consultar invitado', method: 'GET' },
+      { href: '#crear-invitado', label: 'Crear invitado', method: 'POST' },
+      { href: '#crear-invitados', label: 'Crear invitados por lote', method: 'POST' },
       { href: '#actualizar-invitado', label: 'Actualizar invitado', method: 'PATCH' },
     ],
   },
@@ -57,14 +59,9 @@ const guestFields = [
   ['groupName', 'string', 'Grupo utilizado para organizar la lista.'],
   ['relationLabel', 'string', 'Relación en texto, por ejemplo “Amistad”.'],
   ['invitedBySide', 'groom | bride | null', 'Lado de la invitación cuando aplica.'],
-  ['invitationSent', 'boolean', 'Indica si la invitación ya se envió; se marca manualmente.'],
   ['rsvp', 'pending | confirmed | declined', 'Estado de confirmación.'],
   ['companions', 'number', 'Número de acompañantes, entre 0 y 20.'],
-  [
-    'companionNames',
-    'string[] | null',
-    'Nombres opcionales de los acompañantes. Sin nombres devuelve null.',
-  ],
+  ['companionNames', 'string[] | null', 'Nombres opcionales de los acompañantes. Sin nombres devuelve null.'],
   [
     'seating',
     'object | null',
@@ -83,16 +80,19 @@ const listParameters = [
   ['search', 'string', '—', 'Busca parcialmente en nombre, correo o teléfono.'],
   ['rsvp', 'enum', '—', 'Filtra por pending, confirmed o declined.'],
   ['group', 'string', '—', 'Filtra por el nombre exacto del grupo.'],
-  ['sort', 'enum', 'name', 'name, groupName, relationLabel, invitedBySide, invitationSent, rsvp, companions o createdAt.'],
+  ['sort', 'enum', 'name', 'name, groupName, rsvp o createdAt.'],
   ['direction', 'enum', 'asc', 'asc o desc.'],
 ]
 
 const errors = [
   ['400', 'VALIDATION_ERROR', 'Parámetros o cuerpo inválidos.'],
   ['400', 'NO_GUEST_CHANGES', 'PATCH no contiene ningún campo para modificar.'],
+  ['400', 'PARENT_NOT_IN_EVENT', 'El invitado indicado en parentId debe existir en el mismo evento.'],
+  ['400', 'TOO_MANY_COMPANION_NAMES', 'Se enviaron más nombres que acompañantes.'],
   ['401', 'INVALID_API_TOKEN', 'Token inexistente, vencido o revocado.'],
   ['403', 'API_TOKEN_INSUFFICIENT_PERMISSION', 'El token no permite escritura.'],
   ['404', 'GUEST_NOT_FOUND', 'El invitado no existe dentro del evento del token.'],
+  ['404', 'EVENT_NOT_FOUND', 'El ID de evento está fuera del alcance del token.'],
   ['409', 'GUEST_VERSION_CONFLICT', 'La versión enviada quedó obsoleta.'],
   ['429', 'HTTP_ERROR', 'Se excedió el límite de solicitudes.'],
 ]
@@ -108,7 +108,6 @@ const guestExample = JSON.stringify(
     groupName: 'Amistades',
     relationLabel: 'Amistad',
     invitedBySide: 'bride',
-    invitationSent: true,
     rsvp: 'confirmed',
     companions: 1,
     companionNames: ['María López'],
@@ -138,6 +137,25 @@ const listResponse = `{
 const getRequest = `curl --request GET \\
   --url '${baseUrl}/integrations/guests/8bdf3135-f41c-4c33-9a70-63f2340e6d85' \\
   --header 'Authorization: Bearer tv_api_TU_TOKEN'`
+
+const guestCreationUrl = `${baseUrl}/integrations/events/fa77770e-73af-4ec8-a3ce-7ce755d1a923/guests`
+
+const createRequest = `curl --request POST \\
+  --url '${guestCreationUrl}' \\
+  --header 'Authorization: Bearer tv_api_TU_TOKEN' \\
+  --header 'Content-Type: application/json' \\
+  --data '{"name":"Ana Pérez","email":"ana@example.com","groupName":"Amistades"}'`
+
+const createBatchRequest = `curl --request POST \\
+  --url '${guestCreationUrl}/batch' \\
+  --header 'Authorization: Bearer tv_api_TU_TOKEN' \\
+  --header 'Content-Type: application/json' \\
+  --data '{
+    "guests": [
+      {"name":"Ana Pérez","rsvp":"confirmed"},
+      {"name":"Jorge Díaz","companions":1,"companionNames":["María López"]}
+    ]
+  }'`
 
 const updateRequest = `curl --request PATCH \\
   --url '${baseUrl}/integrations/guests/8bdf3135-f41c-4c33-9a70-63f2340e6d85' \\
@@ -194,7 +212,11 @@ const errorExample = `{
                   <span
                     v-if="item.method"
                     class="w-11 shrink-0 font-mono text-[10px] font-bold"
-                    :class="item.method === 'PATCH' ? 'text-warning' : 'text-success'"
+                    :class="{
+                      'text-warning': item.method === 'PATCH',
+                      'text-info': item.method === 'POST',
+                      'text-success': item.method === 'GET',
+                    }"
                     >{{ item.method }}</span
                   >
                   <span class="truncate">{{ item.label }}</span>
@@ -235,8 +257,8 @@ const errorExample = `{
             <p class="text-xs font-bold uppercase tracking-[0.18em] text-primary">API REST · v1</p>
             <h1 class="mt-3 font-display text-4xl leading-tight text-secondary sm:text-5xl">Referencia de la API</h1>
             <p class="mt-5 text-base leading-7 opacity-70 sm:text-lg">
-              Conecta servicios externos con Treenvite para consultar y actualizar los invitados de un evento. Cada
-              token pertenece a un solo evento, por lo que no necesitas enviar su identificador en las rutas.
+              Conecta servicios externos con Treenvite para consultar, crear y actualizar los invitados de un evento.
+              Cada token pertenece a un solo evento. Las rutas de creación requieren su <code>eventId</code>.
             </p>
             <div class="mt-8 grid gap-3 sm:grid-cols-2">
               <div class="rounded-xl border border-base-300 bg-base-200/60 p-4">
@@ -279,7 +301,7 @@ const errorExample = `{
                   </div>
                   <div>
                     <dt><code class="font-bold text-primary">read_write</code></dt>
-                    <dd class="mt-1 leading-6 opacity-65">Consultar la distribución y actualizar invitados.</dd>
+                    <dd class="mt-1 leading-6 opacity-65">Consultar la distribución, crear y actualizar invitados.</dd>
                   </div>
                 </dl>
               </div>
@@ -444,6 +466,71 @@ const errorExample = `{
                 label="Respuesta 200"
               />
             </div>
+          </div>
+        </section>
+
+        <section
+          id="crear-invitado"
+          class="scroll-mt-36 border-b border-base-300 px-5 py-12 sm:px-10 sm:py-16 lg:scroll-mt-22 xl:px-14"
+        >
+          <div class="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(24rem,.9fr)]">
+            <article class="min-w-0">
+              <div class="flex flex-wrap items-center gap-3">
+                <span class="badge badge-info font-mono font-bold">POST</span>
+                <code class="text-sm font-semibold wrap-anywhere">/integrations/events/:eventId/guests</code>
+              </div>
+              <h2 class="mt-5 font-display text-3xl text-secondary sm:text-4xl">Crear un invitado</h2>
+              <p class="mt-4 leading-7 opacity-70">
+                Usa un token <code>read_write</code> del mismo evento. Puedes obtener el UUID <code>eventId</code> de la
+                dirección de la pestaña <strong>Evento → API</strong>, en <code>/events/:eventId/api</code>.
+              </p>
+              <h3 class="mt-6 font-semibold">Cuerpo JSON</h3>
+              <ul class="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 opacity-70">
+                <li><code>name</code> es obligatorio y debe tener entre 2 y 160 caracteres.</li>
+                <li>
+                  <code>groupName</code>, <code>relationLabel</code>, <code>rsvp</code> y <code>companions</code> son
+                  opcionales. Sus valores predeterminados son <code>Sin grupo</code>, <code>Invitado</code>,
+                  <code>pending</code> y <code>0</code>, respectivamente.
+                </li>
+                <li>
+                  También puedes enviar <code>email</code>, <code>phone</code>, <code>invitedBySide</code>,
+                  <code>companionNames</code>, <code>dietary</code>, <code>notes</code> y <code>parentId</code>. Si
+                  incluyes <code>parentId</code>, debe ser el UUID de un invitado existente del mismo evento. La lista
+                  de nombres puede tener como máximo tantos elementos como indique <code>companions</code>.
+                </li>
+              </ul>
+              <p class="mt-5 text-sm leading-6 opacity-70">
+                Devuelve <code>201 Created</code> con el <a href="#objeto-invitado" class="link">objeto invitado</a>,
+                incluido su <code>id</code> generado y su <code>version</code> inicial de <code>1</code>.
+              </p>
+            </article>
+            <ApiCodeBlock :code="createRequest" label="cURL" />
+          </div>
+        </section>
+
+        <section
+          id="crear-invitados"
+          class="scroll-mt-36 border-b border-base-300 px-5 py-12 sm:px-10 sm:py-16 lg:scroll-mt-22 xl:px-14"
+        >
+          <div class="grid gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(24rem,.9fr)]">
+            <article class="min-w-0">
+              <div class="flex flex-wrap items-center gap-3">
+                <span class="badge badge-info font-mono font-bold">POST</span>
+                <code class="text-sm font-semibold wrap-anywhere">/integrations/events/:eventId/guests/batch</code>
+              </div>
+              <h2 class="mt-5 font-display text-3xl text-secondary sm:text-4xl">Crear invitados por lote</h2>
+              <p class="mt-4 leading-7 opacity-70">
+                Usa un token <code>read_write</code> del mismo evento y envía de 1 a 100 invitados en el arreglo
+                <code>guests</code>. Cada invitado acepta los mismos campos que el
+                <a href="#crear-invitado" class="link">alta individual</a>.
+              </p>
+              <p class="mt-4 leading-7 opacity-70">
+                Si algún invitado es inválido, se rechaza el lote completo. Devuelve <code>201 Created</code> con
+                <code>items</code>, un arreglo de <a href="#objeto-invitado" class="link">objetos invitado</a> en el
+                mismo orden de la solicitud.
+              </p>
+            </article>
+            <ApiCodeBlock :code="createBatchRequest" label="cURL" />
           </div>
         </section>
 
