@@ -30,6 +30,8 @@ export const useGuestsStore = defineStore('guests', () => {
   const relationSuggestions = ref<string[]>([])
   const pendingTreePositions = shallowRef<Record<string, GuestTreePosition>>({})
   const positionSaves = new Map<string, { eventId: string; request: Promise<void> }>()
+  let listRequest: symbol | undefined
+  let displayedTablePath: string | undefined
 
   function mergeRelationSuggestion(label: string): void {
     if (!relationSuggestions.value.some((option) => option.localeCompare(label, 'es', { sensitivity: 'base' }) === 0)) {
@@ -44,27 +46,55 @@ export const useGuestsStore = defineStore('guests', () => {
     relationSuggestions.value = await apiRequest<string[]>(`/events/${eventId}/guests/relation-suggestions`)
   }
 
-  async function fetchTable(eventId: string, params: URLSearchParams): Promise<void> {
-    loading.value = true
+  async function fetchTable(eventId: string, params: URLSearchParams, { background = false } = {}): Promise<void> {
+    const path = `/events/${eventId}/guests?${params.toString()}`
+    const request = (listRequest = Symbol())
+    if (!background) loading.value = true
     try {
-      const data = await apiRequest<Paginated<Guest>>(`/events/${eventId}/guests?${params.toString()}`)
-      items.value = data.items
+      const data = await apiRequest<Paginated<Guest>>(path)
+      if (listRequest !== request) return
+      const current = items.value.filter((guest) => guest.eventId === eventId)
+      const currentById = new Map(current.map((guest) => [guest.id, guest]))
+      const received = new Map(
+        data.items.map((guest) => {
+          const local = currentById.get(guest.id)
+          return [guest.id, local && local.version > guest.version ? local : guest] as const
+        }),
+      )
+      if (background && displayedTablePath === path) {
+        // Keep existing rows in place while reconciling the results of the current filter.
+        const retained = current.flatMap(({ id }) => {
+          const guest = received.get(id)
+          received.delete(id)
+          return guest ? [guest] : []
+        })
+        items.value = [...retained, ...received.values()]
+      } else {
+        items.value = [...received.values()]
+      }
       total.value = data.total
+      displayedTablePath = path
+    } catch (cause) {
+      if (listRequest === request) throw cause
     } finally {
-      loading.value = false
+      if (listRequest === request) loading.value = false
     }
   }
 
   async function fetchTree(eventId: string): Promise<void> {
+    const request = (listRequest = Symbol())
     loading.value = true
     try {
       await Promise.allSettled(
         [...positionSaves.values()].filter((save) => save.eventId === eventId).map((save) => save.request),
       )
-      items.value = await apiRequest<Guest[]>(`/events/${eventId}/guests/tree`)
+      const tree = await apiRequest<Guest[]>(`/events/${eventId}/guests/tree`)
+      if (listRequest !== request) return
+      items.value = tree
+      displayedTablePath = undefined
       total.value = items.value.filter((guest) => guest.organizerOrder == null).length
     } finally {
-      loading.value = false
+      if (listRequest === request) loading.value = false
     }
   }
 
@@ -121,8 +151,8 @@ export const useGuestsStore = defineStore('guests', () => {
       method: 'PATCH',
       body: JSON.stringify(payload),
     })
-    const index = items.value.findIndex((item) => item.id === guestId)
-    if (index >= 0) items.value[index] = guest
+    const index = items.value.findIndex((item) => item.id === guestId && item.eventId === eventId)
+    if (index >= 0 && items.value[index]!.version <= guest.version) items.value[index] = guest
     mergeRelationSuggestion(guest.relationLabel)
     return guest
   }

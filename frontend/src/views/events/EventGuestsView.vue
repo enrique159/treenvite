@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CheckCircle2, Columns3, Download, Plus, Search, UserPlus, Users, UsersRound } from '@lucide/vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import EventHeader from '../../components/EventHeader.vue'
 import GuestFormModal from '../../components/GuestFormModal.vue'
@@ -20,7 +20,9 @@ const rsvp = ref<'all' | RsvpStatus>('all')
 const sort = ref('name')
 const direction = ref<'ASC' | 'DESC'>('ASC')
 const hiddenColumns = ref<string[]>([])
-const savingInvitations = ref<string[]>([])
+const savingGuests = ref<string[]>([])
+const pendingEdits = ref(new Map<string, Guest>())
+const visibleGuests = computed(() => guests.items.map((guest) => pendingEdits.value.get(guest.id) ?? guest))
 const toggleableColumns = GUEST_TABLE_COLUMNS.filter((column) => column.key !== 'name')
 function toggleColumn(key: string): void {
   hiddenColumns.value = hiddenColumns.value.includes(key)
@@ -32,10 +34,10 @@ const modal = ref(false)
 const selected = ref<Guest | null>(null)
 const pendingRemoval = ref<Guest | null>(null)
 const busy = ref(false)
-const totalCompanions = computed(() => guests.items.reduce((sum, g) => sum + g.companions, 0))
-const confirmedGuests = computed(() => guests.items.filter((g) => g.rsvp === 'confirmed').length)
+const totalCompanions = computed(() => visibleGuests.value.reduce((sum, g) => sum + g.companions, 0))
+const confirmedGuests = computed(() => visibleGuests.value.filter((g) => g.rsvp === 'confirmed').length)
 const confirmedPersons = computed(() =>
-  guests.items.reduce(
+  visibleGuests.value.reduce(
     (sum, g) =>
       sum +
       (g.rsvp === 'confirmed' ? 1 : 0) +
@@ -59,10 +61,11 @@ function changeSort(field: string): void {
     direction.value = 'ASC'
   }
 }
-let timer: ReturnType<typeof setTimeout>
-async function load() {
+let timer: ReturnType<typeof setTimeout> | undefined
+let active = true
+async function load(background = false) {
   try {
-    await guests.fetchTable(eventId.value, params.value)
+    await guests.fetchTable(eventId.value, params.value, { background })
   } catch (cause) {
     toasts.error(cause instanceof ApiError ? cause.message : 'No pudimos cargar los invitados')
   }
@@ -74,7 +77,11 @@ watch([search, rsvp, sort, direction], () => {
     void load()
   }, 250)
 })
-onMounted(load)
+onMounted(() => load())
+onBeforeUnmount(() => {
+  active = false
+  clearTimeout(timer)
+})
 onMounted(async () => {
   try {
     await guests.fetchRelationSuggestions(eventId.value)
@@ -83,6 +90,7 @@ onMounted(async () => {
   }
 })
 function open(guest: Guest | null = null) {
+  if (guest && savingGuests.value.includes(guest.id)) return
   selected.value = guest
   modal.value = true
 }
@@ -92,24 +100,48 @@ async function quickAdd(payload: GuestPayload): Promise<void> {
   await guests.create(eventId.value, payload)
 }
 async function changeInvitation(guest: Guest, invitationSent: boolean): Promise<void> {
-  if (savingInvitations.value.includes(guest.id) || event.value?.role === 'viewer') return
-  savingInvitations.value = [...savingInvitations.value, guest.id]
+  if (savingGuests.value.includes(guest.id) || event.value?.role === 'viewer') return
+  savingGuests.value = [...savingGuests.value, guest.id]
   try {
     await guests.update(eventId.value, guest.id, { invitationSent, version: guest.version })
   } catch (cause) {
     toasts.error(cause instanceof ApiError ? cause.message : 'No pudimos actualizar la invitación')
   } finally {
-    savingInvitations.value = savingInvitations.value.filter((id) => id !== guest.id)
+    savingGuests.value = savingGuests.value.filter((id) => id !== guest.id)
   }
 }
+async function saveEdit(guest: Guest, payload: GuestPayload) {
+  if (savingGuests.value.includes(guest.id)) return
+  const currentEventId = eventId.value
+  savingGuests.value = [...savingGuests.value, guest.id]
+  pendingEdits.value.set(guest.id, { ...guest, ...payload, version: guest.version })
+  modal.value = false
+  let refresh = false
+  try {
+    const saved = await guests.update(currentEventId, guest.id, payload)
+    refresh =
+      (rsvp.value !== 'all' && saved.rsvp !== guest.rsvp) ||
+      (Boolean(search.value.trim()) &&
+        (saved.name !== guest.name || saved.email !== guest.email || saved.phone !== guest.phone))
+    toasts.success('Invitado actualizado.')
+  } catch (cause) {
+    refresh = !(cause instanceof ApiError) || cause.status === 404 || cause.status === 409 || cause.status >= 500
+    toasts.error(cause instanceof ApiError ? cause.message : 'No pudimos guardar el invitado')
+  } finally {
+    pendingEdits.value.delete(guest.id)
+  }
+  if (refresh && active && eventId.value === currentEventId) await load(true)
+  savingGuests.value = savingGuests.value.filter((id) => id !== guest.id)
+}
 async function save(payload: GuestPayload) {
+  if (busy.value) return
+  if (selected.value) return saveEdit(selected.value, payload)
   busy.value = true
   try {
-    if (selected.value) await guests.update(eventId.value, selected.value.id, payload)
-    else await guests.create(eventId.value, payload)
+    await guests.create(eventId.value, payload)
     modal.value = false
-    await load()
-    toasts.success(selected.value ? 'Invitado actualizado.' : 'Invitado agregado.')
+    toasts.success('Invitado agregado.')
+    if (active) await load(true)
   } catch (cause) {
     toasts.error(cause instanceof ApiError ? cause.message : 'No pudimos guardar el invitado')
   } finally {
@@ -231,13 +263,13 @@ async function exportGuests() {
         </div>
         <GuestTable
           v-if="guests.loading || guests.items.length"
-          :guests="guests.items"
+          :guests="visibleGuests"
           :loading="guests.loading"
           :relation-options="guests.relationSuggestions"
           :sort="sort"
           :direction="direction"
           :hidden-columns="hiddenColumns"
-          :saving-invitations="savingInvitations"
+          :saving-invitations="savingGuests"
           :can-edit-invitations="event.role !== 'viewer'"
           :on-quick-add="quickAdd"
           @edit="open"

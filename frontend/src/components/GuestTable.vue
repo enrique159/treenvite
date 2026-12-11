@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, MoreHorizontal, Plus, Send } from '@lucide/vue'
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { GUEST_GROUP_OPTIONS } from '../constants/guest-options'
 import { GUEST_TABLE_COLUMNS } from '../constants/guest-table-columns'
 import { ApiError } from '../services/api'
@@ -147,15 +147,6 @@ async function submitQuick(origin: EventTarget | null = null): Promise<void> {
     quickSaving.value = false
   }
 }
-
-const previousCount = ref(props.guests.length)
-watch(
-  () => props.guests.length,
-  (count) => {
-    if (count > previousCount.value && previousCount.value > 0 && !props.loading) scrollToBottom()
-    previousCount.value = count
-  },
-)
 </script>
 <template>
   <div v-if="loading" class="grid min-h-48 place-items-center">
