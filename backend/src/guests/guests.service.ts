@@ -202,7 +202,7 @@ export class GuestsService implements OnApplicationBootstrap {
     await this.access.requireRole(eventId, userId, EventRole.EDITOR);
     const treePosition = { x, y };
     const result = await this.guests.update(
-      { id: guestId, eventId, organizerOrder: IsNull() },
+      { id: guestId, eventId },
       {
         treePosition,
         // Moving a card is independent of edits to the guest form.

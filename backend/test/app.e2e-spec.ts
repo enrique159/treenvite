@@ -217,7 +217,7 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       ).rejects.toMatchObject({ status: 403 });
       await expect(
         guests.updateTreePosition(owner.id, event.id, organizer.id, position),
-      ).rejects.toMatchObject({ status: 404 });
+      ).resolves.toEqual(position);
       await expect(
         guests.updateTreePosition(owner.id, event.id, guest.id, position),
       ).resolves.toEqual(position);
@@ -234,6 +234,11 @@ describeWithDatabase('Treenvite API (e2e)', () => {
         version: guest.version,
         updatedAt: guest.updatedAt,
       });
+      expect(
+        (await guests.tree(viewer.id, event.id)).find(
+          ({ id }) => id === organizer.id,
+        )?.treePosition,
+      ).toEqual(position);
 
       const edited = await guests.update(owner.id, event.id, guest.id, {
         name: 'Invitada editada',

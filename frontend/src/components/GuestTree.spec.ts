@@ -40,7 +40,7 @@ describe('GuestTree', () => {
     expect(snapGuestPosition({ x: -73, y: -64 }, true)).toEqual({ x: -80, y: mainRowMinGuestY })
   })
 
-  it('restores saved coordinates and keeps organizer cards on the main row', () => {
+  it('restores saved coordinates for organizers and their guests', () => {
     const { nodes, edges } = layoutGuestTree([
       { ...guest('organizer', null), organizerOrder: 0, treePosition: { x: 96, y: 256 } },
       { ...guest('linked', 'organizer'), treePosition: { x: -64, y: 240 } },
@@ -48,7 +48,7 @@ describe('GuestTree', () => {
     ])
 
     expect(nodes.find(({ id }) => id === 'linked')?.position).toEqual({ x: -64, y: 240 })
-    expect(nodes.find(({ id }) => id === 'organizer')?.position).toEqual({ x: 0, y: 0 })
+    expect(nodes.find(({ id }) => id === 'organizer')?.position).toEqual({ x: 96, y: 256 })
     expect(nodes.find(({ id }) => id === 'independent')?.position.y).toBeGreaterThan(0)
     expect(edges.map(({ source, target }) => [source, target])).toEqual([['organizer', 'linked']])
   })

@@ -81,7 +81,7 @@ export function layoutGuestTree(
 
   function place(branch: Branch, automaticPosition: XYPosition) {
     const anchored = branch.guest.organizerOrder != null
-    const saved = anchored ? undefined : (pendingPositions?.[branch.guest.id] ?? branch.guest.treePosition)
+    const saved = pendingPositions?.[branch.guest.id] ?? branch.guest.treePosition
     branch.position = snapGuestPosition(saved ?? automaticPosition, organizers.length > 0 && !anchored)
   }
 
@@ -92,7 +92,7 @@ export function layoutGuestTree(
   for (const root of organizers) {
     place(root, { x: mainRowWidth, y: 0 })
     mainRowWidth += root.width + columnGap
-    top = Math.max(top, root.height + levelGap)
+    top = Math.max(top, root.position.y + root.height + levelGap)
   }
   for (const root of roots) {
     if (left > 0 && left + root.width > rowWidth) {
@@ -134,6 +134,7 @@ export function layoutGuestTree(
       position: branch.position,
       width: guestNodeWidth,
       // No fixed height: the card uses guestNodeMinHeight and grows with companions.
+      // Organizers use the tree's pointer handler to drag their whole branch.
       ...(anchored && { draggable: false }),
       ...(belowMainRow && {
         extent: [

@@ -25,7 +25,7 @@ const statuses = {
 }
 const status = computed(() => statuses[props.guest.rsvp])
 const organizer = computed(() => props.guest.organizerOrder != null)
-const canDrag = computed(() => props.editable && !organizer.value && !props.busy)
+const canDrag = computed(() => props.editable && !props.busy)
 const subtitle = computed(() =>
   [
     props.guest.relationLabel,

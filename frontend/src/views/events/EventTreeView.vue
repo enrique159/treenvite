@@ -104,6 +104,14 @@ async function saveTreePosition(guestId: string, position: GuestTreePosition) {
     toasts.error(cause instanceof ApiError ? cause.message : 'No pudimos guardar la posición de la tarjeta')
   }
 }
+async function saveTreePositions(positions: { guestId: string; position: GuestTreePosition }[]) {
+  const results = await Promise.allSettled(
+    positions.map(({ guestId, position }) => guests.persistTreePosition(eventId.value, guestId, position)),
+  )
+  if (results.some(({ status }) => status === 'rejected')) {
+    toasts.error('No pudimos guardar la posición de todo el árbol del organizador.')
+  }
+}
 function requestRemove(guest: Guest) {
   pendingRemoval.value = guest
 }
@@ -174,6 +182,7 @@ async function confirmRemove() {
         @add="(parent) => open(null, parent)"
         @detach="detach"
         @position-change="saveTreePosition"
+        @positions-change="saveTreePositions"
       >
         <template #empty>
           <div class="grid min-h-0 flex-1 place-items-center text-center">

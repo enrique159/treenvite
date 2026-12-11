@@ -18,6 +18,7 @@ import {
   guestNodeHeight,
   guestNodeWidth,
   guestTreeGridSize,
+  mainRowMinGuestY,
   layoutGuestTree,
   snapGuestPosition,
   type GuestFlowNode,
@@ -34,6 +35,7 @@ const emit = defineEmits<{
   add: [guest: Guest]
   detach: [guestId: string]
   positionChange: [guestId: string, position: XYPosition]
+  positionsChange: [positions: { guestId: string; position: XYPosition }[]]
 }>()
 const flow = setupVueFlow<GuestFlowNode>()
 const layout = computed(() => layoutGuestTree(props.guests, props.pendingPositions))
@@ -52,12 +54,14 @@ function toggleMultiSelect() {
 }
 const query = ref('')
 const activeMatch = ref<string | null>(null)
-let touchDrag: {
+let pointerDrag: {
   id: string
+  ids: string[]
   pointerId: number
   start: XYPosition
   offset: XYPosition
-  original: XYPosition
+  originals: Map<string, XYPosition>
+  organizer: boolean
   moved: boolean
 } | null = null
 const snapGrid: SnapGrid = [guestTreeGridSize, guestTreeGridSize]
@@ -161,50 +165,119 @@ function finishDrag({ nodes: dragged }: NodeDragEvent<GuestFlowNode>) {
   }
 }
 
-function startTouchDrag(event: PointerEvent) {
-  if (event.pointerType !== 'touch' || !event.isPrimary || !props.editable || props.busy) return
+function startPointerDrag(event: PointerEvent) {
+  if (!event.isPrimary || !props.editable || props.busy) return
   const target = event.target as Element
   if (target.closest('.nodrag')) return
   const card = target.closest<HTMLElement>('[data-guest-id]')
   const id = card?.dataset.guestId
-  const node = id && flow.getNode(id)
-  if (!card || !node || node.draggable === false) return
+  const node = id ? flow.getNode(id) : undefined
+  const organizer = node?.data.guest.organizerOrder != null
+  if (!card || !node || (!organizer && event.pointerType !== 'touch') || (!organizer && node.draggable === false))
+    return
 
-  // Vue Flow 2.0.1 rebinds its touch listeners when a node position changes.
-  // Keep the touch pointer captured while updating the node through the flow.
+  const ids = organizer ? guestSubtreeIds(node.id) : [node.id]
+  const originals = new Map(
+    ids.flatMap((guestId) => {
+      const item = flow.getNode(guestId)
+      return item ? [[guestId, { ...item.position }] as const] : []
+    }),
+  )
+  if (!originals.has(node.id)) return
+
+  // Keep the pointer captured while updating nodes; Vue Flow rebinds touch listeners after a move.
   event.preventDefault()
+  event.stopPropagation()
   card.setPointerCapture(event.pointerId)
   const origin = flow.flowToScreenPosition(node.position)
-  touchDrag = {
+  pointerDrag = {
     id: node.id,
+    ids,
     pointerId: event.pointerId,
     start: { x: event.clientX, y: event.clientY },
     offset: { x: event.clientX - origin.x, y: event.clientY - origin.y },
-    original: node.position,
+    originals,
+    organizer,
     moved: false,
   }
 }
 
-function touchPosition(event: PointerEvent, offset: XYPosition) {
-  const position = flow.screenToFlowPosition({ x: event.clientX - offset.x, y: event.clientY - offset.y })
-  return snapGuestPosition(position, hasMainRoots.value)
+function guestSubtreeIds(rootId: string): string[] {
+  const childrenByParent = new Map<string, string[]>()
+  for (const guest of props.guests) {
+    if (!guest.parentId) continue
+    const children = childrenByParent.get(guest.parentId) ?? []
+    children.push(guest.id)
+    childrenByParent.set(guest.parentId, children)
+  }
+  const ids: string[] = []
+  const pending = [rootId]
+  while (pending.length) {
+    const id = pending.shift()!
+    ids.push(id)
+    pending.push(...(childrenByParent.get(id) ?? []))
+  }
+  return ids
 }
 
-function trackTouchDrag(event: PointerEvent) {
-  if (touchDrag?.pointerId !== event.pointerId) return
-  const { id, start, offset } = touchDrag
-  if (!touchDrag.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 5) return
-  touchDrag.moved = true
-  flow.updateNode(id, { position: touchPosition(event, offset), dragging: true })
+function constrainOrganizerDelta(ids: string[], originals: Map<string, XYPosition>, delta: XYPosition): XYPosition {
+  if (!hasMainRoots.value) return delta
+  const lowestAllowedDelta = Math.max(
+    ...ids
+      .filter((id) => props.guests.find((guest) => guest.id === id)?.organizerOrder == null)
+      .map((id) => mainRowMinGuestY - originals.get(id)!.y),
+    -Infinity,
+  )
+  return { ...delta, y: Math.max(delta.y, lowestAllowedDelta) }
 }
 
-function finishTouchDrag(event: PointerEvent) {
-  if (touchDrag?.pointerId !== event.pointerId) return
-  const { id, moved, offset, original } = touchDrag
-  touchDrag = null
-  if (!moved) return
-  if (event.type === 'pointerup' && props.editable && !props.busy) savePosition(id, touchPosition(event, offset))
-  else flow.updateNode(id, { position: original, dragging: false })
+function applyPointerDrag(event: PointerEvent): boolean {
+  if (pointerDrag?.pointerId !== event.pointerId) return false
+  const drag = pointerDrag
+  if (!drag.moved && Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y) < 5) return false
+  drag.moved = true
+  const position = flow.screenToFlowPosition({ x: event.clientX - drag.offset.x, y: event.clientY - drag.offset.y })
+  const snapped = snapGuestPosition(position, !drag.organizer && hasMainRoots.value)
+  const original = drag.originals.get(drag.id)!
+  let delta = { x: snapped.x - original.x, y: snapped.y - original.y }
+
+  if (drag.organizer) delta = constrainOrganizerDelta(drag.ids, drag.originals, delta)
+
+  for (const id of drag.ids) {
+    const origin = drag.originals.get(id)
+    if (origin)
+      flow.updateNode(id, {
+        position: snapGuestPosition({ x: origin.x + delta.x, y: origin.y + delta.y }),
+        dragging: true,
+      })
+  }
+  return true
+}
+
+function trackPointerDrag(event: PointerEvent) {
+  applyPointerDrag(event)
+}
+
+function finishPointerDrag(event: PointerEvent) {
+  if (pointerDrag?.pointerId !== event.pointerId) return
+  const drag = pointerDrag
+  if (event.type === 'pointerup' && props.editable && !props.busy) applyPointerDrag(event)
+  pointerDrag = null
+  if (!drag.moved) return
+
+  if (event.type === 'pointerup' && props.editable && !props.busy) {
+    const positions = drag.ids.flatMap((id) => {
+      const node = flow.getNode(id)
+      if (!node) return []
+      const position = snapGuestPosition(node.position, !drag.organizer && hasMainRoots.value)
+      flow.updateNode(id, { position, dragging: false })
+      return [{ guestId: id, position }]
+    })
+    if (drag.organizer) emit('positionsChange', positions)
+    else if (positions[0]) emit('positionChange', positions[0].guestId, positions[0].position)
+  } else {
+    for (const [id, position] of drag.originals) flow.updateNode(id, { position, dragging: false })
+  }
 }
 
 function moveWithArrowKey(event: KeyboardEvent) {
@@ -212,13 +285,33 @@ function moveWithArrowKey(event: KeyboardEvent) {
   const target = event.target as HTMLElement
   if (!direction || !target.matches('.vue-flow__node') || !props.editable || props.busy) return
   const node = flow.getNode(target.dataset.id)
-  if (!node || node.draggable === false) return
+  if (!node) return
   event.preventDefault()
   event.stopPropagation()
-  savePosition(node.id, {
-    x: node.position.x + direction.x * guestTreeGridSize,
-    y: node.position.y + direction.y * guestTreeGridSize,
-  })
+  const delta = { x: direction.x * guestTreeGridSize, y: direction.y * guestTreeGridSize }
+  if (node.data.guest.organizerOrder != null) {
+    const ids = guestSubtreeIds(node.id)
+    const originals = new Map(
+      ids.flatMap((id) => {
+        const item = flow.getNode(id)
+        return item ? [[id, { ...item.position }] as const] : []
+      }),
+    )
+    const constrained = constrainOrganizerDelta(ids, originals, delta)
+    const positions = ids.flatMap((id) => {
+      const original = originals.get(id)
+      if (!original) return []
+      const position = snapGuestPosition({ x: original.x + constrained.x, y: original.y + constrained.y })
+      flow.updateNode(id, { position, dragging: false })
+      return [{ guestId: id, position }]
+    })
+    emit('positionsChange', positions)
+  } else if (node.draggable !== false) {
+    savePosition(node.id, {
+      x: node.position.x + delta.x,
+      y: node.position.y + delta.y,
+    })
+  }
 }
 </script>
 
@@ -281,11 +374,11 @@ function moveWithArrowKey(event: KeyboardEvent) {
       ref="canvas"
       class="guest-tree-canvas relative min-h-0 flex-1 bg-base-200/65"
       @keydown.capture="moveWithArrowKey"
-      @pointerdown.capture="startTouchDrag"
-      @pointermove="trackTouchDrag"
-      @pointerup="finishTouchDrag"
-      @pointercancel="finishTouchDrag"
-      @lostpointercapture="finishTouchDrag"
+      @pointerdown.capture="startPointerDrag"
+      @pointermove="trackPointerDrag"
+      @pointerup="finishPointerDrag"
+      @pointercancel="finishPointerDrag"
+      @lostpointercapture="finishPointerDrag"
     >
       <VueFlow
         v-model:nodes="nodes"
@@ -361,7 +454,7 @@ function moveWithArrowKey(event: KeyboardEvent) {
       <template v-if="editable"
         >Arrastra una tarjeta o muévela con las flechas. Para cambiar su relación, usa el botón de edición. Mantén Shift
         y arrastra para seleccionar varias tarjetas, o activa Selección múltiple; luego arrastra una de ellas para
-        moverlas todas.</template
+        moverlas todas. Al arrastrar un organizador, se mueve su árbol completo.</template
       >
     </p>
   </template>
