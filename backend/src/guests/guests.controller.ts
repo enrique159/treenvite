@@ -25,6 +25,7 @@ import {
   UpdateGuestTreePositionDto,
   WeddingCoupleDto,
 } from './dto/guest.dto';
+import { GuestGroupsService } from './guest-groups.service';
 import { GuestsService } from './guests.service';
 import { RelationSuggestionsService } from './relation-suggestions.service';
 
@@ -34,6 +35,7 @@ import { RelationSuggestionsService } from './relation-suggestions.service';
 export class GuestsController {
   constructor(
     private readonly guests: GuestsService,
+    private readonly groups: GuestGroupsService,
     private readonly relationSuggestions: RelationSuggestionsService,
   ) {}
 
@@ -52,6 +54,14 @@ export class GuestsController {
     @Param('eventId') eventId: string,
   ) {
     return this.guests.tree(user.id, eventId);
+  }
+
+  @Get('groups')
+  groupOptions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('eventId') eventId: string,
+  ) {
+    return this.groups.list(user.id, eventId);
   }
 
   @Get('relation-suggestions')

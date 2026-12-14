@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Not, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import { EventAccessGrant } from '../access-codes/entities/event-access-grant.entity';
 import { ApiToken } from '../api-tokens/entities/api-token.entity';
 import { ApiException } from '../common/api-exception';
@@ -79,17 +79,16 @@ export class EventsService {
     });
   }
 
-  async get(userId: string, id: string): Promise<Event & { role: EventRole }> {
+  async get(userId: string, id: string) {
     const role = await this.access.requireRole(id, userId, EventRole.VIEWER);
     const event = await this.events.findOne({ where: { id } });
-    return Object.assign(event!, { role });
+    return Object.assign(event!, {
+      role,
+      organizerOptions: await this.organizerOptions(this.events.manager, id),
+    });
   }
 
-  async update(
-    userId: string,
-    id: string,
-    dto: UpdateEventDto,
-  ): Promise<Event & { role: EventRole }> {
+  async update(userId: string, id: string, dto: UpdateEventDto) {
     const role = await this.access.requireRole(id, userId, EventRole.EDITOR);
     return this.events.manager.transaction(async (manager) => {
       const event = await manager.findOne(Event, {
@@ -140,7 +139,16 @@ export class EventsService {
       });
       return Object.assign(await manager.findOneByOrFail(Event, { id }), {
         role,
+        organizerOptions: await this.organizerOptions(manager, id),
       });
+    });
+  }
+
+  private async organizerOptions(manager: EntityManager, eventId: string) {
+    return manager.find(Guest, {
+      where: { eventId, organizerOrder: Not(IsNull()) },
+      select: { id: true, name: true },
+      order: { organizerOrder: 'ASC' },
     });
   }
 

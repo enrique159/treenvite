@@ -14,6 +14,7 @@ import type { Guest, GuestTreePosition } from '../../types'
 
 const { event, eventId } = useEventContext()
 const guests = useGuestsStore()
+const groupTags = computed(() => guests.groupTags.get(eventId.value))
 const toasts = useToastsStore()
 const ui = useUiStore()
 const expandButton = ref<HTMLButtonElement | null>(null)
@@ -34,6 +35,7 @@ function handleEscape(event: KeyboardEvent) {
   void nextTick(() => expandButton.value?.focus())
 }
 
+onMounted(() => guests.fetchGroupTags(eventId.value).catch(() => toasts.error('No pudimos cargar los grupos')))
 onMounted(() => window.addEventListener('keydown', handleEscape))
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleEscape)
@@ -175,6 +177,7 @@ async function confirmRemove() {
       <GuestTree
         v-else
         :guests="treeGuests"
+        :group-tags="groupTags"
         :editable="editable"
         :busy="busy"
         :pending-positions="guests.pendingTreePositions"
@@ -202,6 +205,8 @@ async function confirmRemove() {
       :open="modal"
       :guest="selected"
       :guests="treeGuests"
+      :organizers="event.organizerOptions"
+      :group-tags="groupTags"
       :relation-options="guests.relationSuggestions"
       :parent-id="parentId"
       :busy="busy"

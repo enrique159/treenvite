@@ -11,12 +11,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import { ApiException } from '../common/api-exception';
-import {
-  EventRole,
-  GuestSide,
-  RsvpStatus,
-  isWeddingEvent,
-} from '../common/domain.enums';
+import { EventRole, RsvpStatus, isWeddingEvent } from '../common/domain.enums';
 import { Event } from '../events/entities/event.entity';
 import { EventAccessService } from '../events/event-access.service';
 import {
@@ -31,6 +26,7 @@ import {
   guestAvatarColors,
   type GuestAvatar,
 } from './guest-avatar';
+import { GuestGroupsService } from './guest-groups.service';
 import { RelationSuggestionsService } from './relation-suggestions.service';
 
 function normalizeOptionalContact(
@@ -100,6 +96,7 @@ export class GuestsService implements OnApplicationBootstrap {
     @InjectRepository(Guest) private readonly guests: Repository<Guest>,
     private readonly access: EventAccessService,
     private readonly relationSuggestions: RelationSuggestionsService,
+    private readonly groups: GuestGroupsService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -156,8 +153,15 @@ export class GuestsService implements OnApplicationBootstrap {
       ? query.sort
       : 'name';
     const direction = query.direction.toUpperCase() === 'DESC' ? 'DESC' : 'ASC';
+    if (query.sort === 'invitedByOrganizerId') {
+      builder
+        .leftJoin('guest.invitedByOrganizer', 'organizer')
+        .addSelect('organizer.name');
+      builder.orderBy('organizer.name', direction);
+    } else {
+      builder.orderBy(`guest.${allowedSort}`, direction);
+    }
     builder
-      .orderBy(`guest.${allowedSort}`, direction)
       .addOrderBy('guest.id', 'ASC')
       .skip((query.page - 1) * query.limit)
       .take(query.limit);
@@ -297,7 +301,15 @@ export class GuestsService implements OnApplicationBootstrap {
     dto: CreateGuestDto,
   ): Promise<Guest> {
     await this.access.requireRole(eventId, userId, EventRole.EDITOR);
-    return this.guests.save(await this.prepareGuest(eventId, dto));
+    if (!dto.invitedByOrganizerId && !this.groups.isCustom(dto.groupName)) {
+      return this.guests.save(await this.prepareGuest(eventId, dto));
+    }
+    return this.guests.manager.transaction(async (manager) => {
+      await lockSeatingEvent(manager, eventId);
+      const guest = await this.prepareGuest(eventId, dto, manager);
+      await this.groups.register(manager, eventId, [guest.groupName]);
+      return manager.getRepository(Guest).save(guest);
+    });
   }
 
   async createManyForEvent(
@@ -312,6 +324,11 @@ export class GuestsService implements OnApplicationBootstrap {
         for (const dto of dtos) {
           guests.push(await this.prepareGuest(eventId, dto, manager));
         }
+        await this.groups.register(
+          manager,
+          eventId,
+          guests.map(({ groupName }) => groupName),
+        );
         return manager.getRepository(Guest).save(guests);
       },
     );
@@ -334,6 +351,11 @@ export class GuestsService implements OnApplicationBootstrap {
       undefined,
       repository,
     );
+    await this.validateInvitingOrganizer(
+      eventId,
+      dto.invitedByOrganizerId,
+      repository,
+    );
     const relationLabel = await this.relationSuggestions.resolve(
       eventId,
       dto.relationLabel ?? 'Invitado',
@@ -345,9 +367,10 @@ export class GuestsService implements OnApplicationBootstrap {
       name: dto.name.trim(),
       email: normalizeOptionalEmail(dto.email),
       phone: normalizeOptionalContact(dto.phone),
-      groupName: dto.groupName?.trim() ?? 'Sin grupo',
+      groupName: dto.groupName?.trim() || 'Sin grupo',
       relationLabel,
       invitedBySide: dto.invitedBySide ?? null,
+      invitedByOrganizerId: dto.invitedByOrganizerId ?? null,
       invitationSent: dto.invitationSent ?? false,
       rsvp: dto.rsvp ?? RsvpStatus.PENDING,
       companions,
@@ -397,7 +420,8 @@ export class GuestsService implements OnApplicationBootstrap {
       guest.email = normalizeOptionalEmail(dto.email);
     if (dto.phone !== undefined)
       guest.phone = normalizeOptionalContact(dto.phone);
-    if (dto.groupName !== undefined) guest.groupName = dto.groupName.trim();
+    if (dto.groupName !== undefined)
+      guest.groupName = dto.groupName?.trim() || 'Sin grupo';
     if (dto.relationLabel !== undefined)
       guest.relationLabel = await this.relationSuggestions.resolve(
         eventId,
@@ -410,8 +434,13 @@ export class GuestsService implements OnApplicationBootstrap {
     if (dto.rsvp !== undefined) guest.rsvp = dto.rsvp;
     if (dto.dietary !== undefined) guest.dietary = dto.dietary?.trim() ?? null;
     if (dto.notes !== undefined) guest.notes = dto.notes?.trim() ?? null;
-    const persist = (repository: Repository<Guest>) =>
-      repository.update(
+    const persist = async (repository: Repository<Guest>) => {
+      await this.validateInvitingOrganizer(
+        eventId,
+        dto.invitedByOrganizerId,
+        repository,
+      );
+      return repository.update(
         { id: guest.id, eventId, version: guest.version },
         {
           parentId: guest.parentId,
@@ -421,6 +450,9 @@ export class GuestsService implements OnApplicationBootstrap {
           groupName: guest.groupName,
           relationLabel: guest.relationLabel,
           invitedBySide: guest.invitedBySide,
+          ...(dto.invitedByOrganizerId !== undefined && {
+            invitedByOrganizerId: dto.invitedByOrganizerId,
+          }),
           invitationSent: guest.invitationSent,
           rsvp: guest.rsvp,
           companions,
@@ -435,23 +467,30 @@ export class GuestsService implements OnApplicationBootstrap {
           ...(dto.avatar && { avatar: normalizeAvatar(dto.avatar) }),
         },
       );
+    };
     const affectsSeating =
       dto.rsvp !== undefined || dto.companions !== undefined;
-    const result = affectsSeating
-      ? await this.guests.manager.transaction(async (manager) => {
-          await lockSeatingEvent(manager, eventId);
-          const result = await persist(manager.getRepository(Guest));
-          if (
-            result.affected &&
-            (await manager.existsBy(SeatingAssignment, { guestId }))
-          ) {
-            if (guest.rsvp === RsvpStatus.DECLINED)
-              await manager.delete(SeatingAssignment, { guestId });
-            await advanceSeatingVersion(manager, eventId);
-          }
-          return result;
-        })
-      : await persist(this.guests);
+    const registersGroup = this.groups.isCustom(dto.groupName);
+    const result =
+      affectsSeating || dto.invitedByOrganizerId || registersGroup
+        ? await this.guests.manager.transaction(async (manager) => {
+            await lockSeatingEvent(manager, eventId);
+            const result = await persist(manager.getRepository(Guest));
+            if (result.affected && registersGroup) {
+              await this.groups.register(manager, eventId, [guest.groupName]);
+            }
+            if (
+              affectsSeating &&
+              result.affected &&
+              (await manager.existsBy(SeatingAssignment, { guestId }))
+            ) {
+              if (guest.rsvp === RsvpStatus.DECLINED)
+                await manager.delete(SeatingAssignment, { guestId });
+              await advanceSeatingVersion(manager, eventId);
+            }
+            return result;
+          })
+        : await persist(this.guests);
     if (result.affected !== 1) {
       throw new ApiException(
         HttpStatus.CONFLICT,
@@ -495,6 +534,7 @@ export class GuestsService implements OnApplicationBootstrap {
     await this.access.requireRole(eventId, userId, EventRole.VIEWER);
     const guests = await this.guests.find({
       where: { eventId, organizerOrder: IsNull() },
+      relations: { invitedByOrganizer: true },
       order: { name: 'ASC' },
     });
     const status: Record<RsvpStatus, string> = {
@@ -511,11 +551,7 @@ export class GuestsService implements OnApplicationBootstrap {
         guest.phone,
         guest.groupName,
         guest.relationLabel,
-        guest.invitedBySide === GuestSide.GROOM
-          ? 'Novio'
-          : guest.invitedBySide === GuestSide.BRIDE
-            ? 'Novia'
-            : '',
+        guest.invitedByOrganizer?.name ?? '',
         status[guest.rsvp],
         guest.invitationSent ? 'Sí' : 'No',
         guest.companions,
@@ -554,6 +590,27 @@ export class GuestsService implements OnApplicationBootstrap {
       rsvp: guest.rsvp,
       link: `${base}${separator}${guest.id}`,
     }));
+  }
+
+  private async validateInvitingOrganizer(
+    eventId: string,
+    organizerId: string | null | undefined,
+    repository: Repository<Guest>,
+  ): Promise<void> {
+    if (!organizerId) return;
+    if (
+      await repository.existsBy({
+        id: organizerId,
+        eventId,
+        organizerOrder: Not(IsNull()),
+      })
+    )
+      return;
+    throw new ApiException(
+      HttpStatus.BAD_REQUEST,
+      'INVALID_INVITING_ORGANIZER',
+      'Elige una persona organizadora de este evento',
+    );
   }
 
   private async validateParent(

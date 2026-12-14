@@ -4,6 +4,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { ApiException } from '../common/api-exception';
 import { EventAccessService } from '../events/event-access.service';
 import { Guest } from './entities/guest.entity';
+import { GuestGroupsService } from './guest-groups.service';
 import { GuestsService } from './guests.service';
 import { RelationSuggestionsService } from './relation-suggestions.service';
 
@@ -11,6 +12,7 @@ describe('GuestsService', () => {
   const repository = {
     manager: { transaction: jest.fn() },
     findOne: jest.fn(),
+    existsBy: jest.fn(),
     find: jest.fn(),
     remove: jest.fn(),
     save: jest.fn(),
@@ -38,6 +40,7 @@ describe('GuestsService', () => {
     const module = await Test.createTestingModule({
       providers: [
         GuestsService,
+        { provide: GuestGroupsService, useValue: { isCustom: () => false, register: jest.fn() } },
         { provide: getRepositoryToken(Guest), useValue: repository },
         { provide: EventAccessService, useValue: access },
         { provide: RelationSuggestionsService, useValue: relationSuggestions },
@@ -55,6 +58,31 @@ describe('GuestsService', () => {
 
     expect(repository.create).toHaveBeenCalledWith(
       expect.objectContaining({ email: null, phone: null, invitationSent: false }),
+    );
+  });
+
+  it('only assigns an organizer belonging to the guest event', async () => {
+    repository.existsBy
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const dto = { name: 'Ana Pérez', invitedByOrganizerId: 'organizer-1' };
+
+    await expect(service.create('user-1', 'event-1', dto)).rejects.toThrow(
+      'Elige una persona organizadora de este evento',
+    );
+    expect(repository.save).not.toHaveBeenCalled();
+
+    await service.create('user-1', 'event-1', dto);
+    expect(repository.existsBy).toHaveBeenLastCalledWith({
+      id: 'organizer-1',
+      eventId: 'event-1',
+      organizerOrder: expect.anything(),
+    });
+    expect(repository.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invitedByOrganizerId: 'organizer-1',
+        parentId: null,
+      }),
     );
   });
 

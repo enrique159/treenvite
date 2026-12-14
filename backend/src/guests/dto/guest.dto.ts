@@ -120,6 +120,7 @@ export class CreateGuestDto extends GuestCompanionsDto {
   })
   relationLabel?: string;
   @IsOptional() @IsEnum(GuestSide) invitedBySide?: GuestSide | null;
+  @IsOptional() @IsUUID() invitedByOrganizerId?: string | null;
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsBoolean()
   invitationSent?: boolean;
@@ -159,6 +160,7 @@ export class UpdateGuestDto extends GuestCompanionsDto {
   })
   relationLabel?: string;
   @IsOptional() @IsEnum(GuestSide) invitedBySide?: GuestSide | null;
+  @IsOptional() @IsUUID() invitedByOrganizerId?: string | null;
   @ValidateIf((_, value: unknown) => value !== undefined)
   @IsBoolean()
   invitationSent?: boolean;

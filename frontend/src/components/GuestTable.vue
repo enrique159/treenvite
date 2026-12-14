@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, ChevronDown, ChevronsUpDown, MoreHorizontal, Plus, Send } from '@lucide/vue'
 import { computed, nextTick, reactive, ref } from 'vue'
-import { GUEST_GROUP_OPTIONS } from '../constants/guest-options'
+import { groupColors, groupNameKey, groupOptions } from '../constants/guest-group-tags'
 import { GUEST_TABLE_COLUMNS } from '../constants/guest-table-columns'
 import { ApiError } from '../services/api'
 import type { GuestPayload } from '../stores/guests'
-import type { Guest, GuestSide, RsvpStatus } from '../types'
+import type { EventOrganizerOption, Guest, GuestGroupTag, RsvpStatus } from '../types'
 import GuestAvatar from './GuestAvatar.vue'
+import GuestGroupBadge from './GuestGroupBadge.vue'
 
 const props = withDefaults(
   defineProps<{
     guests: Guest[]
     loading?: boolean
     relationOptions?: string[]
+    organizers?: EventOrganizerOption[]
+    groupTags?: GuestGroupTag[]
     sort?: string
     direction?: 'ASC' | 'DESC'
     hiddenColumns?: string[]
@@ -23,6 +26,8 @@ const props = withDefaults(
   {
     loading: false,
     relationOptions: () => [],
+    organizers: () => [],
+    groupTags: () => [],
     sort: 'name',
     direction: 'ASC',
     hiddenColumns: () => [],
@@ -31,13 +36,19 @@ const props = withDefaults(
     onQuickAdd: undefined,
   },
 )
+const groupNames = computed(() => groupOptions(props.groupTags))
+const colors = computed(() => groupColors(props.groupTags))
 const emit = defineEmits<{
   edit: [guest: Guest]
   sortChange: [field: string]
   invitationChange: [guest: Guest, invitationSent: boolean]
 }>()
 const status: Record<RsvpStatus, string> = { confirmed: 'Confirmado', pending: 'Pendiente', declined: 'No asiste' }
-const side = { groom: 'Novio', bride: 'Novia' } as const
+const organizerNames = computed(() => new Map(props.organizers.map(({ id, name }) => [id, name])))
+
+function organizerName(guest: Guest): string | undefined {
+  return guest.invitedByOrganizerId ? organizerNames.value.get(guest.invitedByOrganizerId) : undefined
+}
 
 const visibleColumns = computed(() => GUEST_TABLE_COLUMNS.filter((column) => !props.hiddenColumns.includes(column.key)))
 const expandColspan = computed(() => visibleColumns.value.length + 1)
@@ -61,7 +72,7 @@ interface QuickAddDraft {
   name: string
   groupName: string
   relationLabel: string
-  invitedBySide: GuestSide | ''
+  invitedByOrganizerId: string
   rsvp: RsvpStatus
   companions: number
 }
@@ -70,7 +81,7 @@ const quick = reactive<QuickAddDraft>({
   name: '',
   groupName: '',
   relationLabel: '',
-  invitedBySide: '',
+  invitedByOrganizerId: '',
   rsvp: 'pending',
   companions: 0,
 })
@@ -131,7 +142,7 @@ async function submitQuick(origin: EventTarget | null = null): Promise<void> {
       name,
       groupName: quick.groupName.trim() || 'Sin grupo',
       relationLabel: quick.relationLabel.trim() || 'Invitado',
-      invitedBySide: quick.invitedBySide || null,
+      invitedByOrganizerId: quick.invitedByOrganizerId || null,
       rsvp: quick.rsvp,
       companions: quick.companions,
     })
@@ -162,9 +173,13 @@ async function submitQuick(origin: EventTarget | null = null): Promise<void> {
           <GuestAvatar :name="guest.name" :avatar="guest.avatar" size="sm" />
           <span class="min-w-0">
             <strong class="block truncate text-sm leading-tight">{{ guest.name }}</strong>
-            <span class="block truncate text-xs opacity-55"
-              >{{ guest.relationLabel }} · {{ guest.groupName }} · {{ guest.companions + 1 }} pers.</span
-            >
+            <span class="block truncate text-xs opacity-55">
+              {{ guest.relationLabel }} · {{ guest.companions + 1 }} pers.
+            </span>
+            <GuestGroupBadge :name="guest.groupName" :color="colors.get(groupNameKey(guest.groupName))" />
+            <span v-if="organizerName(guest)" class="block truncate text-xs opacity-55">
+              Por parte de {{ organizerName(guest) }}
+            </span>
           </span>
           <span
             class="badge badge-sm"
@@ -279,11 +294,11 @@ async function submitQuick(origin: EventTarget | null = null): Promise<void> {
                 </div>
               </td>
               <td v-if="isColumnVisible('groupName')">
-                <span class="badge badge-ghost badge-sm">{{ guest.groupName }}</span>
+                <GuestGroupBadge :name="guest.groupName" :color="colors.get(groupNameKey(guest.groupName))" />
               </td>
               <td v-if="isColumnVisible('relationLabel')">{{ guest.relationLabel }}</td>
-              <td v-if="isColumnVisible('invitedBySide')">
-                {{ guest.invitedBySide ? side[guest.invitedBySide] : '—' }}
+              <td v-if="isColumnVisible('invitedByOrganizerId')">
+                {{ organizerName(guest) ?? '—' }}
               </td>
               <td v-if="isColumnVisible('rsvp')">
                 <span
@@ -369,7 +384,7 @@ async function submitQuick(origin: EventTarget | null = null): Promise<void> {
                 @keydown.enter="submitQuick($event.target)"
               />
               <datalist id="quick-group-options">
-                <option v-for="option in GUEST_GROUP_OPTIONS" :key="option" :value="option" />
+                <option v-for="option in groupNames" :key="option" :value="option" />
               </datalist>
             </td>
             <td v-if="isColumnVisible('relationLabel')">
@@ -386,11 +401,17 @@ async function submitQuick(origin: EventTarget | null = null): Promise<void> {
                 <option v-for="option in relationOptions" :key="option" :value="option" />
               </datalist>
             </td>
-            <td v-if="isColumnVisible('invitedBySide')">
-              <select v-model="quick.invitedBySide" class="select select-sm w-full min-w-32" aria-label="Por parte de">
+            <td v-if="isColumnVisible('invitedByOrganizerId')">
+              <select
+                v-if="organizers.length"
+                v-model="quick.invitedByOrganizerId"
+                class="select select-sm w-full min-w-32"
+                aria-label="Por parte de"
+              >
                 <option value="">Sin especificar</option>
-                <option value="groom">Novio</option>
-                <option value="bride">Novia</option>
+                <option v-for="organizer in organizers" :key="organizer.id" :value="organizer.id">
+                  {{ organizer.name }}
+                </option>
               </select>
             </td>
             <td v-if="isColumnVisible('rsvp')">

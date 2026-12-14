@@ -1,8 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
+import { groupNameKey } from '../constants/guest-group-tags'
 import type { GuestAvatar } from '../constants/guest-avatar'
 import { apiRequest } from '../services/api'
-import type { Guest, GuestSide, GuestTreePosition, Paginated, RsvpStatus } from '../types'
+import type { Guest, GuestGroupTag, GuestTreePosition, Paginated, RsvpStatus } from '../types'
 
 export interface GuestPayload {
   name?: string
@@ -10,7 +11,7 @@ export interface GuestPayload {
   phone?: string | null
   groupName?: string
   relationLabel?: string
-  invitedBySide?: GuestSide | null
+  invitedByOrganizerId?: string | null
   invitationSent?: boolean
   rsvp?: RsvpStatus
   companions?: number
@@ -28,6 +29,8 @@ export const useGuestsStore = defineStore('guests', () => {
   const total = ref(0)
   const loading = ref(false)
   const relationSuggestions = ref<string[]>([])
+  const groupTags = shallowRef(new Map<string, GuestGroupTag[]>())
+  const groupRequests = new Map<string, symbol>()
   const pendingTreePositions = shallowRef<Record<string, GuestTreePosition>>({})
   const positionSaves = new Map<string, { eventId: string; request: Promise<void> }>()
   let listRequest: symbol | undefined
@@ -44,6 +47,25 @@ export const useGuestsStore = defineStore('guests', () => {
   async function fetchRelationSuggestions(eventId: string): Promise<void> {
     relationSuggestions.value = []
     relationSuggestions.value = await apiRequest<string[]>(`/events/${eventId}/guests/relation-suggestions`)
+  }
+
+  async function fetchGroupTags(eventId: string): Promise<void> {
+    const request = Symbol()
+    groupRequests.set(eventId, request)
+    try {
+      const tags = await apiRequest<GuestGroupTag[]>(`/events/${eventId}/guests/groups`)
+      if (groupRequests.get(eventId) !== request) return
+      groupTags.value = new Map(groupTags.value).set(eventId, tags)
+    } finally {
+      if (groupRequests.get(eventId) === request) groupRequests.delete(eventId)
+    }
+  }
+
+  function refreshNewGroup(eventId: string, name: string): void {
+    const key = groupNameKey(name)
+    if (groupTags.value.get(eventId)?.some((tag) => groupNameKey(tag.name) === key)) return
+    // The guest is already saved. A later view load can retry the catalog.
+    void fetchGroupTags(eventId).catch(() => {})
   }
 
   async function fetchTable(eventId: string, params: URLSearchParams, { background = false } = {}): Promise<void> {
@@ -140,6 +162,7 @@ export const useGuestsStore = defineStore('guests', () => {
     })
     items.value.push(guest)
     mergeRelationSuggestion(guest.relationLabel)
+    if (payload.groupName !== undefined) refreshNewGroup(eventId, guest.groupName)
     total.value += 1
     return guest
   }
@@ -154,6 +177,7 @@ export const useGuestsStore = defineStore('guests', () => {
     const index = items.value.findIndex((item) => item.id === guestId && item.eventId === eventId)
     if (index >= 0 && items.value[index]!.version <= guest.version) items.value[index] = guest
     mergeRelationSuggestion(guest.relationLabel)
+    if (payload.groupName !== undefined) refreshNewGroup(eventId, guest.groupName)
     return guest
   }
 
@@ -168,6 +192,8 @@ export const useGuestsStore = defineStore('guests', () => {
     total,
     loading,
     relationSuggestions,
+    groupTags,
+    fetchGroupTags,
     pendingTreePositions,
     fetchTable,
     fetchTree,

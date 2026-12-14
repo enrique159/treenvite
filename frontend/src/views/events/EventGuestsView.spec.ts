@@ -45,6 +45,36 @@ function deferred<T>() {
 }
 
 describe('Edición de invitados en la tabla', () => {
+  it('applies the saved color and offers the new group after an edit', async () => {
+    const request = vi.mocked(apiRequest)
+    const saved = { ...guest, groupName: 'Universidad', version: 2 }
+    request
+      .mockResolvedValueOnce({ items: [guest], total: 1, page: 1, limit: 200 })
+      .mockResolvedValueOnce([{ name: 'Familia', color: '#DB2777' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(saved)
+      .mockResolvedValueOnce([{ name: 'Universidad', color: '#DC2626' }])
+    const wrapper = mount(EventGuestsView, {
+      global: { plugins: [createPinia()], stubs: { EventHeader: true, GuestFormModal: true } },
+    })
+    try {
+      await flushPromises()
+      await wrapper.get('tbody tr').trigger('click')
+      wrapper.getComponent(GuestFormModal).vm.$emit('save', { groupName: 'Universidad', version: 1 })
+      await flushPromises()
+
+      const badge = wrapper.get('tbody [title="Universidad"]')
+      expect(badge.get('[aria-hidden="true"]').attributes('style')).toContain('rgb(220, 38, 38)')
+      expect(wrapper.getComponent(GuestFormModal).props('groupTags')).toContainEqual({
+        name: 'Universidad',
+        color: '#DC2626',
+      })
+    } finally {
+      request.mockReset()
+      wrapper.unmount()
+    }
+  })
+
   it.each(['accepted', 'conflict'] as const)('mantiene las filas y el scroll al guardar (%s)', async (outcome) => {
     const request = vi.mocked(apiRequest)
     const initialPage = { items: [guest], total: 1, page: 1, limit: 200 }
@@ -52,6 +82,7 @@ describe('Edición de invitados en la tabla', () => {
     const refresh = deferred<typeof initialPage>()
     request
       .mockResolvedValueOnce(initialPage)
+      .mockResolvedValueOnce([{ name: 'Familia', color: '#DB2777' }])
       .mockResolvedValueOnce([])
       .mockReturnValueOnce(patch.promise)
       .mockReturnValueOnce(refresh.promise)
@@ -80,13 +111,13 @@ describe('Edición de invitados en la tabla', () => {
     if (outcome === 'accepted') {
       patch.resolve({ ...guest, name: 'ANA TORRES', version: 2 })
       await flushPromises()
-      expect(request).toHaveBeenCalledTimes(3)
+      expect(request).toHaveBeenCalledTimes(4)
       expectStableTable('ANA TORRES')
     } else {
       patch.reject(new ApiError(409, { statusCode: 409, code: 'VERSION_CONFLICT', message: 'El invitado cambió' }))
       await flushPromises()
       expectStableTable('Ana Torres')
-      expect(request).toHaveBeenCalledTimes(4)
+      expect(request).toHaveBeenCalledTimes(5)
       refresh.resolve({ ...initialPage, items: [{ ...guest, name: 'Ana García', version: 2 }] })
       await flushPromises()
       expectStableTable('Ana García')

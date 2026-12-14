@@ -23,6 +23,7 @@ export interface EventItem {
   startsAt: string
   location: string
   organizadores?: string[] | null
+  organizerOptions?: EventOrganizerOption[]
   status: EventStatus
   color: string
   role?: EventRole
@@ -31,9 +32,19 @@ export interface EventItem {
   updatedAt: string
 }
 
+export interface EventOrganizerOption {
+  id: string
+  name: string
+}
+
 export interface EventOrganizerDraft {
   name: string
   origin: number | null
+}
+
+export interface GuestGroupTag {
+  name: string
+  color: string | null
 }
 
 export interface Guest {
@@ -51,6 +62,7 @@ export interface Guest {
   groupName: string
   relationLabel: string
   invitedBySide: GuestSide | null
+  invitedByOrganizerId?: string | null
   invitationSent: boolean
   rsvp: RsvpStatus
   companions: number

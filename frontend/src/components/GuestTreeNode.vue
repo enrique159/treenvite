@@ -4,11 +4,14 @@ import { Handle, NodeToolbar, Position } from '@xyflow/vue'
 import { computed } from 'vue'
 import type { Guest } from '../types'
 import GuestAvatar from './GuestAvatar.vue'
+import GuestGroupBadge from './GuestGroupBadge.vue'
 import InitialsAvatar from './InitialsAvatar.vue'
 import { guestNodeMinHeight } from './guestTreeLayout'
 
 const props = defineProps<{
   guest: Guest
+  invitingOrganizer?: string
+  groupColor?: string | null
   hasParent: boolean
   hasChildren: boolean
   selected: boolean
@@ -29,8 +32,7 @@ const canDrag = computed(() => props.editable && !props.busy)
 const subtitle = computed(() =>
   [
     props.guest.relationLabel,
-    props.guest.invitedBySide && (props.guest.invitedBySide === 'groom' ? 'Novio' : 'Novia'),
-    props.guest.groupName !== 'Sin grupo' && props.guest.groupName,
+    props.invitingOrganizer && `Por parte de ${props.invitingOrganizer}`,
   ]
     .filter(Boolean)
     .join(' · '),
@@ -73,7 +75,12 @@ const hiddenCompanionsCount = computed(() => namedCompanions.value.length - visi
         <p v-if="organizer" class="mt-1 flex items-center gap-1 text-xs font-semibold text-secondary">
           <UsersRound class="size-3.5 shrink-0" aria-hidden="true" /> Organizador del evento
         </p>
-        <p v-else class="mt-0.5 truncate text-xs text-base-content/75" :title="subtitle">{{ subtitle }}</p>
+        <div v-else class="mt-0.5 flex min-w-0 items-center gap-1.5">
+          <span v-if="guest.groupName && guest.groupName !== 'Sin grupo'" class="min-w-0 max-w-[55%] shrink-0">
+            <GuestGroupBadge :name="guest.groupName" :color="groupColor" />
+          </span>
+          <p class="min-w-0 truncate text-xs text-base-content/75" :title="subtitle">{{ subtitle }}</p>
+        </div>
       </div>
       <button
         v-if="editable && !organizer"

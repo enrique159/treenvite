@@ -10,6 +10,7 @@ function mountModal() {
       guest: null,
       guests: [],
       relationOptions: ['Familiar', 'Pareja'],
+      organizers: [{ id: 'organizer-1', name: 'Andrea' }, { id: 'organizer-2', name: 'María' }],
     },
   })
 }
@@ -81,12 +82,14 @@ describe('GuestFormModal', () => {
     })
   })
 
-  it('keeps email optional and masks phone input to digits', async () => {
+  it('stores the organizer ID, keeps email optional and masks phone input to digits', async () => {
     const wrapper = mountModal()
     await wrapper.get('input[autocomplete="name"]').setValue('Ana Pérez')
-    await wrapper.get('#guest-group').setValue('Familia de la novia')
+    await wrapper.get('#guest-group').setValue('Familia de Andrea')
     await wrapper.get('#guest-relation').setValue('Amistad de la universidad')
-    await wrapper.get('select').setValue('bride')
+    const organizer = wrapper.get('select')
+    expect(organizer.findAll('option').map((option) => option.text())).toEqual(['Sin especificar', 'Andrea', 'María'])
+    await organizer.setValue('organizer-2')
     const phone = wrapper.get('input[inputmode="numeric"]')
     await phone.setValue('669-12a34 567')
 
@@ -100,9 +103,9 @@ describe('GuestFormModal', () => {
         email: null,
         phone: '6691234567',
         name: 'Ana Pérez',
-        groupName: 'Familia de la novia',
+        groupName: 'Familia de Andrea',
         relationLabel: 'Amistad de la universidad',
-        invitedBySide: 'bride',
+        invitedByOrganizerId: 'organizer-2',
       }),
     )
   })

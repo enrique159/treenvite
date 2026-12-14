@@ -13,6 +13,7 @@ const guest: Guest = {
   groupName: 'Familia',
   relationLabel: 'Anfitriona',
   invitedBySide: 'bride',
+  invitedByOrganizerId: 'organizer-1',
   invitationSent: false,
   rsvp: 'confirmed',
   companions: 1,
@@ -27,16 +28,23 @@ beforeEach(() => {
 
 describe('GuestTable', () => {
   it('renders and selects a guest', async () => {
-    const wrapper = mount(GuestTable, { props: { guests: [guest] } })
+    const wrapper = mount(GuestTable, {
+      props: { guests: [guest], organizers: [{ id: 'organizer-1', name: 'Andrea' }] },
+    })
     expect(wrapper.text()).toContain('Ana Torres')
-    expect(wrapper.text()).toContain('Novia')
+    expect(wrapper.text()).toContain('Andrea')
+    expect(wrapper.text()).not.toContain('Novia')
     await wrapper.find('tbody tr').trigger('click')
     expect(wrapper.emitted('edit')?.[0]?.[0]).toEqual(guest)
   })
 
   it('adds a guest with Enter from the fixed quick row and keeps focus', async () => {
     const onQuickAdd = vi.fn().mockResolvedValue({ ...guest, id: 'guest-2', name: 'Luis Gómez' })
-    const wrapper = mount(GuestTable, { props: { guests: [guest], onQuickAdd }, attachTo: document.body })
+    const wrapper = mount(GuestTable, {
+      props: { guests: [guest], onQuickAdd, organizers: [{ id: 'organizer-1', name: 'Andrea' }] },
+      attachTo: document.body,
+    })
+    await wrapper.get('tfoot select[aria-label="Por parte de"]').setValue('organizer-1')
     const nameInput = wrapper.find('tfoot input[aria-label="Nombre del nuevo invitado"]')
     await nameInput.setValue('Luis Gómez')
     await nameInput.trigger('keydown.enter')
@@ -47,7 +55,7 @@ describe('GuestTable', () => {
       name: 'Luis Gómez',
       groupName: 'Sin grupo',
       relationLabel: 'Invitado',
-      invitedBySide: null,
+      invitedByOrganizerId: 'organizer-1',
       rsvp: 'pending',
       companions: 0,
     })

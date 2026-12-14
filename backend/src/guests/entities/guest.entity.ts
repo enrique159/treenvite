@@ -3,6 +3,7 @@ import {
   CreateDateColumn,
   Entity,
   Index,
+  JoinColumn,
   ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
@@ -75,6 +76,13 @@ export class Guest {
   @Index()
   @Column({ type: 'varchar', length: 20, nullable: true })
   invitedBySide: GuestSide | null;
+
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  invitedByOrganizerId: string | null;
+
+  @ManyToOne(() => Guest, { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'invitedByOrganizerId' })
+  invitedByOrganizer: Guest | null;
 
   @Column({ type: 'boolean', default: false })
   invitationSent: boolean;

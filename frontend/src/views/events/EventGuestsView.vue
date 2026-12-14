@@ -14,6 +14,7 @@ import type { Guest, RsvpStatus } from '../../types'
 
 const { event, eventId } = useEventContext()
 const guests = useGuestsStore()
+const groupTags = computed(() => guests.groupTags.get(eventId.value))
 const toasts = useToastsStore()
 const search = ref('')
 const rsvp = ref<'all' | RsvpStatus>('all')
@@ -78,6 +79,7 @@ watch([search, rsvp, sort, direction], () => {
   }, 250)
 })
 onMounted(() => load())
+onMounted(() => guests.fetchGroupTags(eventId.value).catch(() => toasts.error('No pudimos cargar los grupos')))
 onBeforeUnmount(() => {
   active = false
   clearTimeout(timer)
@@ -266,6 +268,8 @@ async function exportGuests() {
           :guests="visibleGuests"
           :loading="guests.loading"
           :relation-options="guests.relationSuggestions"
+          :organizers="event.organizerOptions"
+          :group-tags="groupTags"
           :sort="sort"
           :direction="direction"
           :hidden-columns="hiddenColumns"
@@ -289,6 +293,8 @@ async function exportGuests() {
       :open="modal"
       :guest="selected"
       :guests="guests.items"
+      :organizers="event.organizerOptions"
+      :group-tags="groupTags"
       :relation-options="guests.relationSuggestions"
       :busy="busy"
       @close="modal = false"

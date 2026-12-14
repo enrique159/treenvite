@@ -57,6 +57,10 @@ export async function syncEventOrganizers(
   if (available.size) {
     const removed = In([...available].map(({ id }) => id));
     await guests.update({ eventId, parentId: removed }, { parentId: null });
+    await guests.update(
+      { eventId, invitedByOrganizerId: removed },
+      { invitedByOrganizerId: null },
+    );
     await guests.delete({ eventId, id: removed });
   }
   if (roots.length) await guests.save(roots);

@@ -358,7 +358,7 @@ describeWithDatabase('Treenvite API (e2e)', () => {
     }
   });
 
-  it('stores organizer names and preserves their guest branches across edits', async () => {
+  it('preserves organizer assignments and guest branches across event edits', async () => {
     const validation = new ValidationPipe({ transform: true, whitelist: true });
     const metadata = { type: 'body' as const, metatype: UpdateEventDto };
     await expect(
@@ -395,13 +395,19 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       const tree = await guests.tree(owner.id, event.id);
       const first = tree.find((guest) => guest.organizerOrder === 0)!;
       const second = tree.find((guest) => guest.organizerOrder === 1)!;
+      expect((await events.get(owner.id, event.id)).organizerOptions).toEqual([
+        { id: first.id, name: 'Patricia' },
+        { id: second.id, name: 'Álex' },
+      ]);
       const one = await guests.create(owner.id, event.id, {
         name: 'Invitada asociada',
         parentId: first.id,
+        invitedByOrganizerId: second.id,
       });
       const two = await guests.create(owner.id, event.id, {
         name: 'Invitado asociado',
         parentId: second.id,
+        invitedByOrganizerId: first.id,
       });
       const nested = await guests.create(owner.id, event.id, {
         name: 'Invitada descendiente',
@@ -410,9 +416,23 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       expect(
         (await guests.listForEvent(event.id, new GuestListQueryDto())).total,
       ).toBe(3);
-      expect(await guests.exportCsv(owner.id, event.id)).not.toContain(
-        'Patricia',
+      expect(await guests.exportCsv(owner.id, event.id)).toContain(
+        '"Patricia"',
       );
+      const sorted = await guests.listForEvent(
+        event.id,
+        Object.assign(new GuestListQueryDto(), {
+          sort: 'invitedByOrganizerId',
+          direction: 'DESC',
+          limit: 1,
+        }),
+      );
+      expect(sorted.items.map(({ id }) => id)).toEqual([two.id]);
+      await expect(
+        guests.update(owner.id, event.id, nested.id, {
+          invitedByOrganizerId: one.id,
+        }),
+      ).rejects.toThrow('Elige una persona organizadora de este evento');
       await expect(guests.remove(owner.id, event.id, first.id)).rejects.toThrow(
         'El invitado no existe',
       );
@@ -430,10 +450,21 @@ describeWithDatabase('Treenvite API (e2e)', () => {
             name: 'Patricia Pérez',
             organizerOrder: 0,
           }),
-          expect.objectContaining({ id: one.id, parentId: first.id }),
-          expect.objectContaining({ id: two.id, parentId: null }),
+          expect.objectContaining({
+            id: one.id,
+            parentId: first.id,
+            invitedByOrganizerId: null,
+          }),
+          expect.objectContaining({
+            id: two.id,
+            parentId: null,
+            invitedByOrganizerId: first.id,
+          }),
           expect.objectContaining({ id: nested.id, parentId: two.id }),
         ]),
+      );
+      expect(await guests.exportCsv(owner.id, event.id)).toContain(
+        '"Patricia Pérez"',
       );
       const cleared = await events.update(owner.id, event.id, {
         version: changed.version,
@@ -443,6 +474,9 @@ describeWithDatabase('Treenvite API (e2e)', () => {
       expect(cleared.organizadores).toBeNull();
       expect(await guests.getForEvent(event.id, one.id)).toMatchObject({
         parentId: null,
+      });
+      expect(await guests.getForEvent(event.id, two.id)).toMatchObject({
+        invitedByOrganizerId: null,
       });
       expect(await guests.tree(owner.id, event.id)).toHaveLength(3);
     } finally {

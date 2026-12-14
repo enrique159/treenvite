@@ -12,7 +12,8 @@ import {
 } from '@xyflow/vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import '@xyflow/vue/style.css'
-import type { Guest } from '../types'
+import { groupColors, groupNameKey } from '../constants/guest-group-tags'
+import type { Guest, GuestGroupTag } from '../types'
 import GuestTreeNode from './GuestTreeNode.vue'
 import {
   guestNodeHeight,
@@ -26,6 +27,7 @@ import {
 
 const props = defineProps<{
   guests: Guest[]
+  groupTags?: GuestGroupTag[]
   editable: boolean
   busy: boolean
   pendingPositions?: Record<string, XYPosition>
@@ -37,11 +39,15 @@ const emit = defineEmits<{
   positionChange: [guestId: string, position: XYPosition]
   positionsChange: [positions: { guestId: string; position: XYPosition }[]]
 }>()
+const colors = computed(() => groupColors(props.groupTags ?? []))
 const flow = setupVueFlow<GuestFlowNode>()
 const layout = computed(() => layoutGuestTree(props.guests, props.pendingPositions))
 const guestCount = computed(() => props.guests.filter((guest) => guest.organizerOrder == null).length)
 const hasMainRoots = computed(() => guestCount.value < props.guests.length)
 const nodes = shallowRef<GuestFlowNode[]>([])
+const organizerNames = computed(
+  () => new Map(props.guests.filter((guest) => guest.organizerOrder != null).map(({ id, name }) => [id, name])),
+)
 const guestIds = computed(() => new Set(props.guests.map((guest) => guest.id)))
 const canvas = ref<HTMLElement | null>(null)
 const multiSelect = ref(false)
@@ -412,6 +418,8 @@ function moveWithArrowKey(event: KeyboardEvent) {
           <GuestTreeNode
             v-if="data"
             :guest="data.guest"
+            :group-color="colors.get(groupNameKey(data.guest.groupName))"
+            :inviting-organizer="organizerNames.get(data.guest.invitedByOrganizerId ?? '')"
             :has-parent="Boolean(data.guest.parentId && guestIds.has(data.guest.parentId))"
             :has-children="data.hasChildren"
             :selected="selected"

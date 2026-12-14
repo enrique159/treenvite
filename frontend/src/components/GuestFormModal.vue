@@ -4,12 +4,13 @@ import { between, email, helpers, integer, maxLength, minLength, required } from
 import { Check, Copy } from '@lucide/vue'
 import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
 import { randomGuestAvatar, validGuestAvatarText, type GuestAvatar } from '../constants/guest-avatar'
-import { GUEST_GROUP_OPTIONS } from '../constants/guest-options'
-import type { Guest, GuestSide, RsvpStatus } from '../types'
+import { groupColors, groupNameKey, groupOptions } from '../constants/guest-group-tags'
+import type { EventOrganizerOption, Guest, GuestGroupTag, RsvpStatus } from '../types'
 import type { GuestPayload } from '../stores/guests'
 import EditableCombobox from './EditableCombobox.vue'
 import FormFieldError from './FormFieldError.vue'
 import GuestAvatarEditor from './GuestAvatarEditor.vue'
+import GuestGroupBadge from './GuestGroupBadge.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -17,11 +18,15 @@ const props = withDefaults(
     guest: Guest | null
     guests: Guest[]
     relationOptions?: string[]
+    organizers?: EventOrganizerOption[]
+    groupTags?: GuestGroupTag[]
     parentId?: string | null
     busy?: boolean
   }>(),
-  { relationOptions: () => [], parentId: null, busy: false },
+  { relationOptions: () => [], organizers: () => [], groupTags: () => [], parentId: null, busy: false },
 )
+const groupNames = computed(() => groupOptions(props.groupTags))
+const colors = computed(() => groupColors(props.groupTags))
 const emit = defineEmits<{ close: []; save: [payload: GuestPayload]; remove: [guest: Guest] }>()
 
 interface GuestFormState {
@@ -30,7 +35,7 @@ interface GuestFormState {
   phone: string
   groupName: string
   relationLabel: string
-  invitedBySide: GuestSide | ''
+  invitedByOrganizerId: string
   rsvp: RsvpStatus
   companions: number | ''
   companionNames: string[]
@@ -47,7 +52,7 @@ const form = reactive<GuestFormState>({
   phone: '',
   groupName: '',
   relationLabel: '',
-  invitedBySide: '',
+  invitedByOrganizerId: '',
   rsvp: 'pending',
   companions: 0,
   companionNames: [],
@@ -125,7 +130,7 @@ watch(
       phone: guest?.phone ?? '',
       groupName: guest?.groupName ?? '',
       relationLabel: guest?.relationLabel ?? '',
-      invitedBySide: guest?.invitedBySide ?? '',
+      invitedByOrganizerId: guest?.invitedByOrganizerId ?? '',
       rsvp: guest?.rsvp ?? ('pending' as RsvpStatus),
       companions: guest?.companions ?? 0,
       companionNames: [...(guest?.companionNames ?? [])],
@@ -223,7 +228,6 @@ async function submit(): Promise<void> {
     email: form.email.trim() || null,
     phone: form.phone || null,
     groupName: form.groupName.trim() || 'Sin grupo',
-    invitedBySide: form.invitedBySide || null,
     rsvp: form.rsvp,
     companions: companionCount.value,
     companionNames: Array.from(
@@ -238,6 +242,8 @@ async function submit(): Promise<void> {
     version: props.guest?.version,
   }
   if (!props.guest || relationLabel !== props.guest.relationLabel) payload.relationLabel = relationLabel
+  const organizerId = form.invitedByOrganizerId || null
+  if (organizerId !== (props.guest?.invitedByOrganizerId ?? null)) payload.invitedByOrganizerId = organizerId
   emit('save', payload)
 }
 </script>
@@ -354,12 +360,16 @@ async function submit(): Promise<void> {
                 id="guest-group"
                 v-model="form.groupName"
                 label="grupo"
-                :options="GUEST_GROUP_OPTIONS"
+                :options="groupNames"
                 placeholder="Selecciona o escribe un grupo"
                 :invalid="v$.groupName.$error"
                 described-by="guest-group-help guest-group-error"
                 @blur="v$.groupName.$touch()"
-              />
+              >
+                <template #option="{ option }">
+                  <GuestGroupBadge :name="option" :color="colors.get(groupNameKey(option))" />
+                </template>
+              </EditableCombobox>
               <span id="guest-group-help" class="text-[11px] opacity-50">También puedes escribir un grupo nuevo.</span>
               <FormFieldError id="guest-group-error" :errors="v$.groupName.$errors" />
             </div>
@@ -380,14 +390,15 @@ async function submit(): Promise<void> {
               >
               <FormFieldError id="guest-relation-error" :errors="v$.relationLabel.$errors" />
             </div>
-            <label class="grid gap-1.5"
-              ><span class="text-xs font-semibold">Por parte de</span
-              ><select v-model="form.invitedBySide" class="select w-full">
+            <label v-if="organizers.length" class="grid gap-1.5">
+              <span class="text-xs font-semibold">Por parte de</span>
+              <select v-model="form.invitedByOrganizerId" class="select w-full">
                 <option value="">Sin especificar</option>
-                <option value="groom">Novio</option>
-                <option value="bride">Novia</option>
-              </select></label
-            >
+                <option v-for="organizer in organizers" :key="organizer.id" :value="organizer.id">
+                  {{ organizer.name }}
+                </option>
+              </select>
+            </label>
             <label class="grid gap-1.5"
               ><span class="text-xs font-semibold">Relacionado con</span
               ><select v-model="form.parentId" class="select w-full">

@@ -163,7 +163,9 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
         @mousedown.prevent
         @click="selectOption(option)"
       >
-        <span class="min-w-0 flex-1 truncate">{{ option }}</span>
+        <span class="min-w-0 flex-1 truncate">
+          <slot name="option" :option="option">{{ option }}</slot>
+        </span>
         <Check v-if="option === modelValue" class="size-4 shrink-0 text-primary" />
       </li>
       <li v-if="!filteredOptions.length" class="px-3 py-2 text-xs leading-5 opacity-55">
